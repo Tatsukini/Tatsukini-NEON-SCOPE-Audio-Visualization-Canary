@@ -56,14 +56,62 @@ function ensureLayer(st, key, w, h) {
   let c = st[key];
   if (!c) {
     c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
     st[key] = c;
+    return { canvas: c, ctx: c.getContext('2d'), resized: true };
   }
-  if (c.width !== w || c.height !== h) {
+  // 只在需要更大画布（或尺寸相差过大）时重建：模块变小时复用旧的放大缓存，
+  // 既不反复重分配，也不会把已有尾迹清掉。
+  if (c.width < w || c.height < h || c.width > w * 2.2 || c.height > h * 2.2) {
     c.width = w;
     c.height = h;
     return { canvas: c, ctx: c.getContext('2d'), resized: true };
   }
   return { canvas: c, ctx: c.getContext('2d'), resized: false };
+}
+
+/** 离屏层按实际尺寸分配超采样倍率：大模块不再固定 ×1.5。 */
+function layerScale(w, h) {
+  const area = Math.max(1, w) * Math.max(1, h);
+  if (area > 520000) return 1;
+  if (area > 220000) return 1.25;
+  return 1.5;
+}
+
+/** 渐变对象按 (ctx, key) 缓存，避免每帧为每个模块重建 CanvasGradient。 */
+const _gradientCache = new WeakMap();
+function cachedGradient(ctx, key, build) {
+  let map = _gradientCache.get(ctx);
+  if (!map) {
+    map = new Map();
+    _gradientCache.set(ctx, map);
+  }
+  let g = map.get(key);
+  if (!g) {
+    g = build();
+    if (map.size > 160) map.clear();
+    map.set(key, g);
+  }
+  return g;
+}
+
+/** measureText 结果按 (ctx, font, text) 缓存。 */
+const _measureCache = new WeakMap();
+function measureCached(ctx, text) {
+  let map = _measureCache.get(ctx);
+  if (!map) {
+    map = new Map();
+    _measureCache.set(ctx, map);
+  }
+  const key = `${ctx.font}|${text}`;
+  let width = map.get(key);
+  if (width === undefined) {
+    width = ctx.measureText(text).width;
+    if (map.size > 600) map.clear();
+    map.set(key, width);
+  }
+  return width;
 }
 function clipRect(ctx, x, y, w, h) {
   ctx.beginPath();
@@ -143,10 +191,13 @@ function drawCard(ctx, mod, accent, env) {
   roundRect(ctx, x, y, w, h, 3.5);
   ctx.clip();
 
-  const bg = ctx.createLinearGradient(x, y + HEAD_H, x + w, y + h);
-  bg.addColorStop(0, `rgba(${rgb.r},${rgb.g},${rgb.b},0.045)`);
-  bg.addColorStop(0.45, rgba(palette.bg || '#050308', 0.22));
-  bg.addColorStop(1, rgba(palette.window || '#171020', 0.32));
+  const bg = cachedGradient(ctx, `bg|${x}|${y}|${w}|${h}|${rgb.r},${rgb.g},${rgb.b}|${palette.bg}|${palette.window}`, () => {
+    const g = ctx.createLinearGradient(x, y + HEAD_H, x + w, y + h);
+    g.addColorStop(0, `rgba(${rgb.r},${rgb.g},${rgb.b},0.045)`);
+    g.addColorStop(0.45, rgba(palette.bg || '#050308', 0.22));
+    g.addColorStop(1, rgba(palette.window || '#171020', 0.32));
+    return g;
+  });
   ctx.fillStyle = bg;
   ctx.fillRect(x, y + HEAD_H, w, h - HEAD_H);
 
@@ -170,10 +221,13 @@ function drawCard(ctx, mod, accent, env) {
   }
 
   // Header strip uses the dedicated window color.
-  const hg = ctx.createLinearGradient(x, y, x + w, y);
-  hg.addColorStop(0, lighten(palette.window || '#171020', 0.08));
-  hg.addColorStop(0.45, palette.window || '#171020');
-  hg.addColorStop(1, darken(palette.window || '#171020', 0.12));
+  const hg = cachedGradient(ctx, `hg|${x}|${y}|${w}|${palette.window}`, () => {
+    const g = ctx.createLinearGradient(x, y, x + w, y);
+    g.addColorStop(0, lighten(palette.window || '#171020', 0.08));
+    g.addColorStop(0.45, palette.window || '#171020');
+    g.addColorStop(1, darken(palette.window || '#171020', 0.12));
+    return g;
+  });
   ctx.fillStyle = hg;
   ctx.fillRect(x, y, w, HEAD_H);
   ctx.fillStyle = rgba(palette.chart || accent, 0.75);
@@ -796,14 +850,14 @@ function drawLissajous(ctx, mod, body, frame, st, env) {
   st.agc = st.agc == null ? targetGain : lerp(st.agc, targetGain, 0.08);
   const gain = st.agc;
 
-  const layer = ensureLayer(st, 'layer', Math.round(w * 1.5), Math.round(h * 1.5));
+  const layer = ensureLayer(st, 'layer', Math.round(w * layerScale(w, h)), Math.round(h * layerScale(w, h)));
   const lc = layer.ctx;
   if (layer.resized) lc.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
   lc.globalCompositeOperation = 'destination-out';
   lc.fillStyle = `rgba(0,0,0,${frame.playing ? (0.24 - trail / 100 * 0.21) : 0.03})`;
   lc.fillRect(0, 0, layer.canvas.width, layer.canvas.height);
   lc.globalCompositeOperation = 'lighter';
-  const scale = 1.5;
+  const scale = layer.canvas.width / Math.max(1, w);
   const r = hexToRgb(accent);
   const step = Math.max(1, Math.floor(tdLength / 1400));
   lc.beginPath();
@@ -1286,14 +1340,14 @@ function drawStereometer(ctx, mod, body, frame, st, env) {
     ctx.stroke();
   }
 
-  const layer = ensureLayer(st, 'layer', Math.round(w * 1.5), Math.round(h * 1.5));
+  const layer = ensureLayer(st, 'layer', Math.round(w * layerScale(w, h)), Math.round(h * layerScale(w, h)));
   const lc = layer.ctx;
   if (layer.resized) lc.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
   lc.globalCompositeOperation = 'destination-out';
   lc.fillStyle = `rgba(0,0,0,${frame.playing ? (0.2 - trail / 100 * 0.17) : 0.02})`;
   lc.fillRect(0, 0, layer.canvas.width, layer.canvas.height);
   lc.globalCompositeOperation = 'lighter';
-  const scale = 1.5;
+  const scale = layer.canvas.width / Math.max(1, w);
   const rgb = hexToRgb(accent);
   const tdLength = frame.tdL?.length || 0;
   const step = Math.max(1, Math.floor(tdLength / 550));
@@ -2811,9 +2865,9 @@ function moduleInk(env) {
 }
 
 function fitText(ctx, text, maxWidth) {
-  if (ctx.measureText(text).width <= maxWidth) return text;
+  if (measureCached(ctx, text) <= maxWidth) return text;
   let out = text;
-  while (out.length > 1 && ctx.measureText(`${out}…`).width > maxWidth) out = out.slice(0, -1);
+  while (out.length > 1 && measureCached(ctx, `${out}…`) > maxWidth) out = out.slice(0, -1);
   return `${out}…`;
 }
 

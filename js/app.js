@@ -948,7 +948,7 @@ class NeonScopeApp {
       uiScale: $('#uiScale'), uiScaleOut: $('#uiScaleOut'), footerUiScale: $('#footerUiScale'), settingsZoom: $('#settingsZoom'), uiFont: $('#uiFont'), uiFontReset: $('#uiFontReset'),
       bgMotion: $('#bgMotion'), bgMotionAmount: $('#bgMotionAmount'), bgMotionAmountOut: $('#bgMotionAmountOut'),
       bgMotionSpeed: $('#bgMotionSpeed'), bgMotionSpeedOut: $('#bgMotionSpeedOut'), bgMotionDirection: $('#bgMotionDirection'),
-      previewFps: $('#previewFps'), previewVsync: $('#previewVsync'),
+      previewFps: $('#previewFps'), previewVsync: $('#previewVsync'), profilerToggle: $('#profilerToggle'),
       exportFadeIn: $('#exportFadeIn'), exportFadeInOut: $('#exportFadeInOut'),
       exportFadeOut: $('#exportFadeOut'), exportFadeOutOut: $('#exportFadeOutOut'),
       exportPulse: $('#exportPulse'), exportPulseOut: $('#exportPulseOut'),
@@ -1577,6 +1577,15 @@ class NeonScopeApp {
       this.state.settings.previewVsync = d.previewVsync.checked;
       this._persist();
       this._toast(`垂直同步 · ${d.previewVsync.checked ? '开启' : '关闭'}`, 'info', 1600);
+    });
+    d.profilerToggle?.addEventListener('change', () => {
+      this.state.settings.profiler = d.profilerToggle.checked;
+      if (this.visualizer) {
+        this.visualizer._needsRedraw = true;
+        if (!d.profilerToggle.checked) this.visualizer.moduleCosts.clear();
+      }
+      this._persist();
+      this._toast(`性能分析模式 · ${d.profilerToggle.checked ? '开启' : '关闭'}`, 'info', 1600);
     });
     d.bgMotion.addEventListener('change', () => {
       this.state.settings.bgMotion = d.bgMotion.value;
@@ -10563,6 +10572,7 @@ class NeonScopeApp {
     d.bgMotionSpeedOut.textContent = `${s.bgMotionSpeed}%`;
     if (d.previewFps) d.previewFps.value = String(s.previewFps ?? 60);
     if (d.previewVsync) d.previewVsync.checked = s.previewVsync !== false;
+    if (d.profilerToggle) d.profilerToggle.checked = s.profiler === true;
     d.exportFadeIn.value = s.exportFadeIn;
     d.exportFadeInOut.textContent = `${Number(s.exportFadeIn).toFixed(1)}s`;
     d.exportFadeOut.value = s.exportFadeOut;
@@ -11215,6 +11225,8 @@ class NeonScopeApp {
   }
 
   _persist() {
+    // 任何设置 / 工程改动都要让舞台重画一次，否则暂停时的整帧跳过会让画面停住。
+    if (this.visualizer) this.visualizer._needsRedraw = true;
     this._markDirty();
     this._saveDebounced();
   }

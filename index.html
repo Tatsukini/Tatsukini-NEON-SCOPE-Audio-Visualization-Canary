@@ -946,7 +946,9 @@
                 </select>
               </label>
               <label class="check-row"><input type="checkbox" id="previewVsync" checked /><span>垂直同步（VSync）</span></label>
+              <label class="check-row"><input type="checkbox" id="profilerToggle" /><span>性能分析模式（逐模块耗时角标）</span></label>
               <p class="section-help">VSync 开启时跟随显示器刷新；关闭后按目标帧率定时渲染。无限制模式会尽可能快地渲染，可能占用较高 CPU / GPU。</p>
+              <p class="section-help">性能分析模式会在每个模块左上角显示耗时，右下角显示模块总耗时与帧耗时；关掉即恢复正常绘制。导出时不会画这些角标。</p>
             </div>
             <div class="setting-block">
               <div class="setting-block-head"><span>背景图片动效</span><em>IMAGE MOTION</em></div>

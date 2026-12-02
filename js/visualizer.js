@@ -27,6 +27,8 @@ export class Visualizer {
     this.nodeLayers = new Map();
     this.moduleKeys = new Map();
     this.layerFrame = 0;
+    this.moduleCosts = new Map();
+    this._needsRedraw = true;
     this.background = new BackgroundRenderer();
     this.running = false;
     this.exportMode = false;
@@ -154,6 +156,7 @@ export class Visualizer {
   }
 
   select(id) {
+    this._needsRedraw = true;
     if (this.state.selectedId === id) return;
     this.state.selectedId = id;
     this.callbacks.onSelect?.(id);
@@ -161,6 +164,7 @@ export class Visualizer {
   }
 
   updateSelectionClasses() {
+    this._needsRedraw = true;
     const boxes = this.overlay.querySelectorAll('.module-box');
     for (const box of boxes) {
       const selected = box.dataset.id === this.state.selectedId;
@@ -170,6 +174,7 @@ export class Visualizer {
   }
 
   syncOverlay() {
+    this._needsRedraw = true;
     if (this.exportMode) return;
     const existing = new Map();
     for (const el of this.overlay.querySelectorAll('.module-box')) existing.set(el.dataset.id, el);
@@ -456,6 +461,7 @@ export class Visualizer {
   }
 
   nudgeSelected(dx, dy) {
+    this._needsRedraw = true;
     const mod = this.state.modules.find((m) => m.id === this.state.selectedId);
     if (!mod || !this.state.settings.editing) return false;
     mod.x = Math.round(clamp(mod.x + dx, 0, STAGE_W - mod.w));
@@ -556,6 +562,13 @@ export class Visualizer {
     }
 
     const drawStarted = performance.now();
+    // 暂停、背景无动效、没有动画推动时整帧跳过：不动就不重画。
+    if (this._shouldSkipFrame()) {
+      this.frameMs = this.frameMs ? this.frameMs * 0.9 : 0;
+      this._scheduleNext();
+      return;
+    }
+    this._needsRedraw = false;
     const frame = this.engine.analyze(dt);
     this.engine.onEnded = this.engine.onEnded || null;
     this._draw(frame, dt);
@@ -563,6 +576,19 @@ export class Visualizer {
     const drawMs = performance.now() - drawStarted;
     this.frameMs = this.frameMs ? this.frameMs * 0.88 + drawMs * 0.12 : drawMs;
     this._scheduleNext();
+  }
+
+  /** 暂停、无背景动效、无动画推进时不需要重画整帧。 */
+  _shouldSkipFrame() {
+    if (this.exportMode) return false;
+    if (this._needsRedraw) return false;
+    if (this.drag) return false;
+    if (this.engine?.playing) return false;
+    const s = this.state.settings;
+    if (s.bgMotion && s.bgMotion !== 'static') return false;
+    if (this.state.animationCues?.length) return false;
+    if (this.state.info?.cover && this.state.info.cover !== this._infoCoverSrc) return false;
+    return true;
   }
 
   _basePalette() {
@@ -620,7 +646,13 @@ export class Visualizer {
     this.background.setImageSettings(s.bgDim, s.bgBlur, s.bgContain);
     this.background.setColorSettings(s.bgColor, s.bgColorAlpha);
     this.background.setMotion(s.bgMotion, s.bgMotionAmount, s.bgMotionSpeed, s.bgMotionDirection);
-    this.background.render(ctx, w, h, frame, this.animClock, {
+    // 没有背景动效时冻结着色器时间，避免每帧重算同一个画面。
+    // 暂停且背景动效为静止时冻结背景时间，配合整帧跳过让画面彻底静止。
+    const bgFrozen = s.bgMotion === 'static' || !this.engine?.playing;
+    if (bgFrozen && this._bgFrozenAt === undefined) this._bgFrozenAt = this.animClock;
+    if (!bgFrozen) this._bgFrozenAt = undefined;
+    const bgTime = bgFrozen && this._bgFrozenAt !== undefined ? this._bgFrozenAt : this.animClock;
+    this.background.render(ctx, w, h, frame, bgTime, {
       amount: s.bgEnergy, dim: s.bgDim,
     });
 
@@ -631,17 +663,25 @@ export class Visualizer {
     const layered = !this.exportMode && renderArchitecture !== 'direct' && computeArchitecture !== 'main';
     this.layerFrame++;
     const runtime = this._runtimeOverrides(frame.time);
+    const occluded = this._occludedModuleIds(sorted, runtime);
+    const profiler = s.profiler === true;
     for (const mod of sorted) {
       try {
         const r = this._runtimeModule(mod, runtime);
         // 全局透明度为 0 的模块整帧跳过：不算、不画。
         if (!(r.opacity > 0.002)) continue;
+        if (occluded.has(mod.id)) continue;
+        // 完全在舞台外的模块直接裁剪掉。
+        if (r.x + mod.w < 0 || r.y + mod.h < 0 || r.x > w || r.y > h) continue;
         const accent = this._moduleAccent(mod);
+        const t0 = profiler ? performance.now() : 0;
         this._drawModuleNode(ctx, mod, accent, frame, palette, r, layered, renderArchitecture, computeArchitecture);
+        if (profiler) this._recordModuleCost(mod.id, performance.now() - t0);
       } catch (err) {
         this._reportModuleError(mod, err);
       }
     }
+    if (profiler) this._drawProfilerBadges(ctx, sorted);
     this._drawOverlayEffects(ctx, w, h, frame, s);
     this._drawInfoCard(ctx, w, h);
     this._drawAnimationCues(ctx, w, h, frame);
@@ -1263,6 +1303,77 @@ export class Visualizer {
 
   invalidateModule(id) {
     this.moduleKeys.delete(id);
+    this._needsRedraw = true;
+  }
+
+  /**
+   * 被后绘制的完全不透明模块整块盖住的模块不必绘制。
+   * 只处理"后方模块矩形完全包含自身且全不透明、无旋转"这种能证明的情况。
+   */
+  _occludedModuleIds(sorted, runtime) {
+    const out = new Set();
+    if (sorted.length < 2) return out;
+    const rects = sorted.map((mod) => {
+      const r = this._runtimeModule(mod, runtime);
+      return {
+        id: mod.id,
+        x: r.x, y: r.y, w: Math.round(mod.w), h: Math.round(mod.h),
+        solid: !(Math.abs(Number(r.rotation) || 0) > 0.001)
+          && clamp(r.opacity, 0, 1) >= 0.999
+          && clamp(r.bgOpacity, 0, 1) >= 0.999,
+      };
+    });
+    for (let i = 0; i < rects.length; i += 1) {
+      const a = rects[i];
+      for (let j = i + 1; j < rects.length; j += 1) {
+        const b = rects[j];
+        if (!b.solid) continue;
+        if (b.x <= a.x && b.y <= a.y && b.x + b.w >= a.x + a.w && b.y + b.h >= a.y + a.h) {
+          out.add(a.id);
+          break;
+        }
+      }
+    }
+    return out;
+  }
+
+  _recordModuleCost(id, ms) {
+    const prev = this.moduleCosts.get(id);
+    this.moduleCosts.set(id, prev ? prev * 0.85 + ms * 0.15 : ms);
+  }
+
+  _drawProfilerBadges(ctx, sorted) {
+    if (!this.moduleCosts.size) return;
+    // 画布可能只有 640 宽，角标要按画布缩放反算，保证屏幕上是可读尺寸。
+    const k = Math.max(0.2, this.canvas.width / STAGE_W);
+    const fontPx = Math.round(13 / k);
+    const pad = 4 / k;
+    const gap = 2 / k;
+    let total = 0;
+    for (const ms of this.moduleCosts.values()) total += ms;
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.font = `600 ${fontPx}px "Cascadia Code", "Consolas", monospace`;
+    for (const mod of sorted) {
+      const ms = this.moduleCosts.get(mod.id);
+      if (!ms) continue;
+      const label = `${mod.type} ${ms.toFixed(2)}ms`;
+      const tw = ctx.measureText(label).width;
+      const boxH = fontPx + gap * 2;
+      ctx.fillStyle = 'rgba(4,2,8,.86)';
+      ctx.fillRect(mod.x + 2, mod.y + 2, tw + pad * 2, boxH);
+      ctx.fillStyle = ms > 4 ? '#ff8793' : ms > 1.5 ? '#ffd27a' : '#8dffc5';
+      ctx.fillText(label, mod.x + 2 + pad, mod.y + 2 + gap);
+    }
+    const summary = `MODULES ${total.toFixed(1)}ms · FRAME ${this.frameMs.toFixed(1)}ms · FPS ${this.fps.toFixed(0)}`;
+    const sw = ctx.measureText(summary).width;
+    const boxH = fontPx + gap * 2;
+    ctx.fillStyle = 'rgba(4,2,8,.88)';
+    ctx.fillRect(STAGE_W - sw - pad * 3, STAGE_H - boxH - pad * 2, sw + pad * 2, boxH);
+    ctx.fillStyle = '#9fe9ff';
+    ctx.fillText(summary, STAGE_W - sw - pad * 2, STAGE_H - boxH - pad * 2 + gap);
+    ctx.restore();
   }
 
   _moduleCacheKey(mod, color, palette) {

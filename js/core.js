@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Tatsukini
 export const APP_VERSION = '0.1.4';
 export const APP_CHANNEL = 'Alpha_Canary';
-export const APP_BUILD = '1202_5';
+export const APP_BUILD = '1202_6';
 export const APP_CHANNEL_KIND = 'canary';
 export const APP_VERSION_TAG = `V${APP_VERSION}_${APP_CHANNEL}_${APP_BUILD}`;
 export const APP_RELEASE_REPO = 'Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary';
@@ -433,11 +433,32 @@ export function roundRect(ctx, x, y, w, h, r = 0) {
   ctx.closePath();
 }
 
+/**
+ * measureText 结果按 (ctx, font, text) 缓存：同一字符串在同一字号下
+ * 不要反复测量，长列表与谱线标签的量很大。
+ */
+const _measureWidthCache = new WeakMap();
+export function measureTextCached(ctx, text) {
+  let map = _measureWidthCache.get(ctx);
+  if (!map) {
+    map = new Map();
+    _measureWidthCache.set(ctx, map);
+  }
+  const key = `${ctx.font}|${text}`;
+  let width = map.get(key);
+  if (width === undefined) {
+    width = ctx.measureText(text).width;
+    if (map.size > 900) map.clear();
+    map.set(key, width);
+  }
+  return width;
+}
+
 export function spacedText(ctx, text, x, y, spacing = 1, align = 'left') {
   const chars = Array.from(text);
   let total = 0;
   const widths = chars.map((c) => {
-    const w = ctx.measureText(c).width;
+    const w = measureTextCached(ctx, c);
     total += w + spacing;
     return w;
   });
@@ -454,7 +475,7 @@ export function fitCanvasText(ctx, text, maxWidth, startSize = 20, minSize = 8, 
   let size = startSize;
   while (size > minSize) {
     ctx.font = `${font} ${size}px "Bahnschrift", "Segoe UI", sans-serif`;
-    if (ctx.measureText(text).width <= maxWidth) break;
+    if (measureTextCached(ctx, text) <= maxWidth) break;
     size -= 1;
   }
   return size;
@@ -608,6 +629,7 @@ export const DEFAULT_SETTINGS = {
   editing: true,
   autoSave: true,
   autoSaveInterval: 360,
+  profiler: false,
   restoreAutosave: false,
   autoUpdate: false,
   updateChannel: 'canary',
