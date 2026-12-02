@@ -293,6 +293,61 @@ internal sealed class ServerHost : IAsyncDisposable
             }
         }).DisableAntiforgery();
 
+        // HDR10 转码：吃一段普通录制的视频，转成 HEVC 10bit / PQ / BT.2020 / HDR10 元数据。
+        app.MapPost("/api/hdr-transcode", async (HttpContext context) =>
+        {
+            try
+            {
+                var jobDir = Path.Combine(_tempRoot, "hdrx-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(jobDir);
+                var input = Path.Combine(jobDir, "source.bin");
+                await using (var stream = new FileStream(input, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    await context.Request.Body.CopyToAsync(stream, context.RequestAborted);
+                }
+                var baseName = SanitizeFileName(context.Request.Headers["X-Output-Name"].FirstOrDefault()) ?? "neon-scope-hdr";
+                var output = Path.Combine(jobDir, baseName + ".mkv");
+                var crf = ClampInt(context.Request.Headers["X-HDR-Crf"].FirstOrDefault(), 18, 0, 51);
+                var present = ClampInt(context.Request.Headers["X-HDR-Master-Nits"].FirstOrDefault(), 1000, 100, 4000);
+                var maxCll = ClampInt(context.Request.Headers["X-HDR-Max-Cll"].FirstOrDefault(), 1000, 100, 4000);
+                var maxFall = ClampInt(context.Request.Headers["X-HDR-Max-Fall"].FirstOrDefault(), 400, 50, 4000);
+                var masterDisplay = $"G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L({present},1)";
+                var args = new List<string>
+                {
+                    "-y", "-i", input,
+                    "-vf", "zscale=pin=bt709:tin=bt709:min=bt709:rin=tv:p=bt2020:t=smpte2084:m=bt2020nc:r=tv:npl=1000,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv",
+                    "-c:v", "libx265", "-preset", "medium", "-crf", crf.ToString(),
+                    "-x265-params",
+                    $"hdr10=1:hdr10-opt=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display={masterDisplay}:max-cll={maxCll},{maxFall}",
+                    "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
+                    "-c:a", "copy",
+                    output,
+                };
+                var hdrRun = await RunFfmpegAsync(args.ToArray(), jobDir); var code = hdrRun.Code; var errText = hdrRun.ErrorText;
+                if (code != 0 || !File.Exists(output))
+                {
+                    TryDeleteDirectory(jobDir);
+                    return Results.Json(new { error = "HDR10 转码失败：" + errText }, statusCode: 500);
+                }
+                var info = new FileInfo(output);
+                context.Response.ContentType = "video/x-matroska";
+                context.Response.ContentLength = info.Length;
+                context.Response.Headers["Content-Disposition"] =
+                    $"attachment; filename=\"{baseName}-hdr10.mkv\"; filename*=UTF-8''{Uri.EscapeDataString(baseName + "-hdr10.mkv")}";
+                context.Response.Headers.CacheControl = "no-store";
+                await using (var read = info.OpenRead())
+                {
+                    await read.CopyToAsync(context.Response.Body, context.RequestAborted);
+                }
+                TryDeleteDirectory(jobDir);
+                return Results.Empty;
+            }
+            catch (Exception ex)
+            {
+                AppPaths.Log("HDR transcode failed: " + ex.Message);
+                return Results.Json(new { error = ex.Message }, statusCode: 500);
+            }
+        }).DisableAntiforgery();
         app.MapPost("/api/hdr-start", (HttpRequest request) =>
         {
             try
@@ -686,7 +741,7 @@ internal sealed class ServerHost : IAsyncDisposable
                 "-ar", sampleRate.ToString(), "-ac", channels.ToString(),
                 "-c:a", audioCodec, "-sample_fmt", sampleFmt, outputPath,
             };
-            var (code, errText) = await RunFfmpegAsync(args, jobDir);
+            var hdrRun = await RunFfmpegAsync(args.ToArray(), jobDir); var code = hdrRun.Code; var errText = hdrRun.ErrorText;
             if (code != 0 || !File.Exists(outputPath))
             {
                 AppPaths.Log("Audio-only convert failed: " + errText);

@@ -538,6 +538,62 @@ function hdrArgsFor(width, height, fps, outputPath, crf, present, maxCll, maxFal
   ];
 }
 
+/** HDR10 转码：吃一段普通录制的视频，转成 HEVC 10bit + PQ + BT.2020 + HDR10 元数据。 */
+async function handleHdrTranscode(req, res) {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
+  const ffmpeg = await getFfmpegInfo();
+  if (!ffmpeg.ok) return sendJson(res, 503, { error: '未检测到 FFmpeg，无法做 HDR10 转码' });
+  const tmpRoot = path.join(ROOT, '.neon-scope-tmp');
+  await mkdir(tmpRoot, { recursive: true });
+  const tmpDir = await mkdtemp(path.join(tmpRoot, 'hdrx-'));
+  const input = path.join(tmpDir, 'source.bin');
+  try {
+    await pipeline(req, createWriteStream(input));
+  } catch (err) {
+    await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    return sendJson(res, 400, { error: err?.message || '接收源文件失败' });
+  }
+  const base = safeName(req.headers['x-output-name'], 'neon-scope-hdr');
+  const output = path.join(tmpDir, `${base.replace(/[^\w.-]/g, '_') || 'hdr'}.mkv`);
+  const crf = Math.max(0, Math.min(51, Math.round(Number(req.headers['x-hdr-crf']) || 18)));
+  const present = Math.max(100, Math.min(4000, Number(req.headers['x-hdr-master-nits']) || 1000));
+  const maxCll = Math.max(100, Math.min(4000, Number(req.headers['x-hdr-max-cll']) || 1000));
+  const maxFall = Math.max(50, Math.min(4000, Number(req.headers['x-hdr-max-fall']) || 400));
+  const masterDisplay = `G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(${present},1)`;
+  const args = [
+    '-y', '-i', input,
+    '-vf', 'zscale=pin=bt709:tin=bt709:min=bt709:rin=tv:p=bt2020:t=smpte2084:m=bt2020nc:r=tv:npl=1000,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv',
+    '-c:v', 'libx265', '-preset', 'medium', '-crf', String(crf),
+    '-x265-params',
+    `hdr10=1:hdr10-opt=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=${masterDisplay}:max-cll=${maxCll},${maxFall}`,
+    '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc',
+    '-c:a', 'copy',
+    output,
+  ];
+  const job = spawn('ffmpeg', args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  let errText = '';
+  job.stderr.on('data', (d) => { errText += d.toString(); if (errText.length > 8000) errText = errText.slice(-8000); });
+  const code = await new Promise((resolve) => {
+    job.on('error', (err) => resolve({ code: -1, errText: `${errText}\n${err.message}` }));
+    job.on('close', (c) => resolve({ code: c, errText }));
+  }).then((r) => r.code);
+  if (code !== 0 || !existsSync(output)) {
+    await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    return sendJson(res, 500, { error: `HDR10 转码失败：${errText.slice(-800)}` });
+  }
+  const info = await stat(output);
+  const asciiName = `${base.replace(/[^\x20-\x7E]/g, '_')}-hdr10.mkv`;
+  res.writeHead(200, {
+    'Content-Type': 'video/x-matroska',
+    'Content-Length': info.size,
+    'Content-Disposition': `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(`${base}-hdr10.mkv`)}`,
+    'Cache-Control': 'no-store',
+  });
+  const stream = createReadStream(output);
+  stream.pipe(res);
+  stream.on('close', () => rm(tmpDir, { recursive: true, force: true }).catch(() => {}));
+  stream.on('error', () => rm(tmpDir, { recursive: true, force: true }).catch(() => {}));
+}
 async function handleHdrStart(req, res) {
   if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
   const ffmpeg = await getFfmpegInfo();
@@ -1216,7 +1272,11 @@ const server = http.createServer((req, res) => {
       if (!res.headersSent) sendJson(res, 500, { error: err?.message || '音频上传失败' });
     });
     return;
-  }  if (req.url?.startsWith('/api/hdr-start')) {
+  }  if (req.url?.startsWith('/api/hdr-transcode')) {
+    handleHdrTranscode(req, res).catch((err) => { if (!res.headersSent) sendJson(res, 500, { error: err?.message || 'HDR 转码失败' }); });
+    return;
+  }
+  if (req.url?.startsWith('/api/hdr-start')) {
     handleHdrStart(req, res).catch((err) => { if (!res.headersSent) sendJson(res, 500, { error: err?.message || 'HDR 会话创建失败' }); });
     return;
   }

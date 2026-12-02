@@ -1,4 +1,4 @@
-﻿// Copyright (C) 2026 Tatsukini
+// Copyright (C) 2026 Tatsukini
 import { EXPORT_QUALITIES } from './core.js';
 
 /**
@@ -427,17 +427,10 @@ export class VideoExporter {
   } = {}) {
     if (this.active) throw new Error('已有导出任务在进行');
     if (!this.engine.hasAudio) throw new Error('没有可导出的音频');
-    if (hdr) {
-      this.active = true;
-      this.cancelled = false;
-      const hdrDuration = range && ['10', '30'].includes(String(range))
-        ? Math.min(Number(range), this.engine.duration || Number(range))
-        : (this.engine.duration || 0);
-      return this._startHdr({
-        width, height, fps, duration: hdrDuration, filename,
-        audioAsset: audioSource, exposure,
-      });
-    }
+    // HDR10 走「先原速录制，再转码成 HDR10」：前端不再逐帧回读画布，
+    // 速度就是普通录制的速度；PQ 与 BT.2020 由 FFmpeg 的 zscale 负责。
+    this._hdrMode = hdr === true;
+    if (this._hdrMode) format = 'mkv';
     if (typeof MediaRecorder === 'undefined') throw new Error('当前浏览器不支持 MediaRecorder 视频录制');
     if (document.hidden) throw new Error('窗口处于后台，画布不会输出帧。请保持 NEON//SCOPE 在前台后重试。');
     this.active = true;
@@ -786,7 +779,11 @@ export class VideoExporter {
           useOriginalAudio = await this._uploadAudioSource(audioSource, logId, controller.signal);
           if (useOriginalAudio) headers['X-Audio-Original'] = '1';
         }
-        const res = await fetch('/api/convert', {
+        if (this._hdrMode) {
+          headers['X-Hdr'] = '1';
+          headers['X-Container'] = 'mkv';
+        }
+        const res = await fetch(this._hdrMode ? '/api/hdr-transcode' : '/api/convert', {
           method: 'POST',
           headers,
           body: raw,
