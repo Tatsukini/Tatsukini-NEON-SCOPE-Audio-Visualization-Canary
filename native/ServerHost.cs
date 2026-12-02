@@ -314,7 +314,7 @@ internal sealed class ServerHost : IAsyncDisposable
                     "-y", "-f", "rawvideo", "-pix_fmt", "rgba",
                     "-s", $"{width}x{height}", "-framerate", fps.ToString(), "-i", "pipe:0",
                     "-an", "-vf", "zscale=pin=bt709:tin=bt709:min=bt709:rin=tv:p=bt2020:t=smpte2084:m=bt2020nc:r=tv:npl=1000,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv",
-                    "-c:v", "libx265", "-preset", "medium", "-crf", crf.ToString(),
+                    "-c:v", "libx265", "-preset", "ultrafast", "-crf", crf.ToString(),
                     "-x265-params",
                     $"hdr10=1:hdr10-opt=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display={masterDisplay}:max-cll={maxCll},{maxFall}",
                     "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",

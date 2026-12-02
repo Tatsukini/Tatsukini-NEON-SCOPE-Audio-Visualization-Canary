@@ -334,6 +334,7 @@ export class VideoExporter {
     let mediaTime = 0;
     let lastTick = performance.now();
     let currentRate = 1;
+    let rateLocked = false;
     let capCount = 0;
     let capStart = lastTick;
     try {
@@ -351,15 +352,17 @@ export class VideoExporter {
           if (pending.length >= perChunk || pendingBytes >= chunkTarget) await flush();
         }
         capCount += 1;
-        if (capCount >= 20) {
+        // 只标定一次：反复微调速率本身就会制造变速。
+        if (!rateLocked && capCount >= 30) {
           const capFps = capCount / Math.max(0.001, (now - capStart) / 1000);
-          if (capFps < fps * 0.98) {
-            const next = Math.max(0.15, Math.min(1, capFps / fps));
-            if (Math.abs(next - currentRate) > 0.02) {
-              currentRate = next;
-              this.engine.setPlaybackRate(currentRate);
-              this._log('[hdr] 抓帧跟不上，降速到 ' + currentRate.toFixed(2) + 'x（保证不丢帧、不变速）');
-            }
+          const ratio = Math.max(0.2, Math.min(1, (capFps / fps) * 0.92));
+          rateLocked = true;
+          if (ratio < 0.98) {
+            currentRate = ratio;
+            this.engine.setPlaybackRate(currentRate);
+            this._log('[hdr] 实测抓帧 ' + capFps.toFixed(1) + ' fps，锁定降速 ' + currentRate.toFixed(2) + 'x（一次性，之后不再变）');
+          } else {
+            this._log('[hdr] 实测抓帧 ' + capFps.toFixed(1) + ' fps，原速录制');
           }
           capCount = 0;
           capStart = now;

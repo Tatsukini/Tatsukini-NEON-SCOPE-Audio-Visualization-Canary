@@ -530,7 +530,7 @@ function hdrArgsFor(width, height, fps, outputPath, crf, present, maxCll, maxFal
     '-an',
     // 色调映射交给 zimg：SDR(bt709) → 线性 → BT.2020 / PQ，npl 决定 SDR 白映射到多少 nit。
     '-vf', 'zscale=pin=bt709:tin=bt709:min=bt709:rin=tv:p=bt2020:t=smpte2084:m=bt2020nc:r=tv:npl=1000,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv',
-    '-c:v', 'libx265', '-preset', 'medium', '-crf', String(crf),
+    '-c:v', 'libx265', '-preset', 'ultrafast', '-crf', String(crf),
     '-x265-params',
     `hdr10=1:hdr10-opt=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=${masterDisplay}:max-cll=${maxCll},${maxFall}`,
     '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc',
