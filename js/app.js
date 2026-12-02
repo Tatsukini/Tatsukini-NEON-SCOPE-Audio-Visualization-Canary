@@ -4514,7 +4514,10 @@ class NeonScopeApp {
 
   _validPluginName(name) {
     const id = String(name || '').trim().toLowerCase();
-    return id.startsWith(PLUGIN_PREFIX) && id.length > PLUGIN_PREFIX.length;
+    if (id.startsWith(PLUGIN_PREFIX) && id.length > PLUGIN_PREFIX.length) return true;
+    // 插件管理器本体是唯一豁免：它的名字叫 Tatsukini_N//S_Addon_Manager，
+    // R / C 两个频道各一个仓库。只有它拆出去的 API 插件才必须叫 Tatsukini-Neon-*。
+    return /^tatsukini[_-]?n[_\/-]*s[_-]?addon[_-]?manager(-[rc])?$/.test(id);
   }
 
   _esc(value) {

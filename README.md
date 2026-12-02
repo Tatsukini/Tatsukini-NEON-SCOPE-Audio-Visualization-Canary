@@ -174,6 +174,8 @@ node server.mjs
 | --- | --- | --- |
 | 文字频谱 | [`Tatsukini/Tatsukini-Neon-Text-Spectrum`](https://github.com/Tatsukini/Tatsukini-Neon-Text-Spectrum) | 用文字与数字构成频谱柱，可竖排或环形排列，字符集 / 字号 / 字重 / 间距 / 描边 / 反相 / 乱序全可调 |
 | 模块组管理 | [`Tatsukini/Tatsukini-Neon-Module-Groups`](https://github.com/Tatsukini/Tatsukini-Neon-Module-Groups) | 把不同模块划进同一模块组，统一套用模块外观与位置尺寸，不动模块专属参数 |
+| 插件公共 API | [`Tatsukini/Tatsukini-Neon-Addon-API`](https://github.com/Tatsukini/Tatsukini-Neon-Addon-API) | 给插件开发用的共享工具箱与注册表：频谱分段、颜色工具、防抖、跨插件注册表 |
+| 插件管理器 | [`Tatsukini/Tatsukini_N-S_Addon_Manager-C`](https://github.com/Tatsukini/Tatsukini_N-S_Addon_Manager-C)（Canary）<br>[`-R`](https://github.com/Tatsukini/Tatsukini_N-S_Addon_Manager-R)（稳定版） | 插件管理器本体。**发布包不再内置**，首次打开 设置 → 插件 点「下载插件管理器」即可 |
 
 ---
 

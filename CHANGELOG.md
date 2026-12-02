@@ -2,6 +2,21 @@
 
 本文件自 `V0.1.3_1110_alpha_canary` 起维护。
 
+## V0.1.4_Alpha_Canary_1202_17 — 2026-12-02
+
+### 新增
+
+- **插件管理器本体上线**：`Tatsukini/Tatsukini_N-S_Addon_Manager-C`（Canary）与 `-R`（稳定版），版本串 `V0.0.1 for N/S V0.1.4_1202_17 C` / `V0.0.1 for N/S V0.1.4 R`。
+  - 设置 → 插件 页里的「插件管理器」面板：列出已装插件，逐条启用 / 停用 / 卸载，底部填仓库名或包名直接安装。
+  - 完全建立在 `context.addons` + `registerSettingsPanel` 上，没有任何私有通道；两个仓库代码相同，只有清单里的频道标识与版本串不同。
+- **插件公共 API 层上线**：`Tatsukini/Tatsukini-Neon-Addon-API`。仿 Fabric API，能力通过插件注入：`spectrumBands` / `withAlpha` / `clamp` / `lerp` / `debounce` / `waitFor` / `prefixedLog` 一组工具，外加跨插件的 `register` / `get` / `list` 注册表（热重载保留注册项）。
+- **插件名规则豁免插件管理器本体**：`Tatsukini-Neon-*` 仍是默认要求，但 `Tatsukini_N//S_Addon_Manager` 作为管理器本体名单独放行——按约定只有它拆出去的 API 插件才必须叫 `Tatsukini-Neon-*`。
+- README 的插件表补齐四个官方插件。
+
+### 变更
+
+- **从这一版起，发布包不再内置插件管理器**：`build-native.ps1 -ForDistribution` 会关掉内置开关，首次打开设置 → 插件 显示「下载插件管理器」，按当前更新通道拉 C / R 仓库。自用 / dev 构建（不带参数）照旧内置。
+
 ## V0.1.4_Alpha_Canary_1202_16 — 2026-12-02
 
 ### 新增
