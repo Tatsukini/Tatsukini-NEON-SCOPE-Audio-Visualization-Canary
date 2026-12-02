@@ -18,6 +18,7 @@ import { Visualizer } from './visualizer.js';
 import { VideoExporter, downloadBlob, checkFfmpeg, sanitizeFilename, pickMime, pickDirectMime, convertTempEstimate, resampleBuffer, encodeWav } from './exporter.js';
 import { registerPluginDrawer, unregisterPluginDrawer } from './modules.js';
 import { Sfx } from './sfx.js';
+import { LANGUAGES, normalizeLanguage, setLanguage, getLanguage, t, applyStaticDom } from './i18n.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -954,6 +955,7 @@ class NeonScopeApp {
       bgMotion: $('#bgMotion'), bgMotionAmount: $('#bgMotionAmount'), bgMotionAmountOut: $('#bgMotionAmountOut'),
       bgMotionSpeed: $('#bgMotionSpeed'), bgMotionSpeedOut: $('#bgMotionSpeedOut'), bgMotionDirection: $('#bgMotionDirection'),
       previewFps: $('#previewFps'), previewVsync: $('#previewVsync'), profilerToggle: $('#profilerToggle'),
+      languageSelect: $('#languageSelect'),
       exportFadeIn: $('#exportFadeIn'), exportFadeInOut: $('#exportFadeInOut'),
       exportFadeOut: $('#exportFadeOut'), exportFadeOutOut: $('#exportFadeOutOut'),
       exportPulse: $('#exportPulse'), exportPulseOut: $('#exportPulseOut'),
@@ -1368,6 +1370,21 @@ class NeonScopeApp {
     this.audio.setLoop(s.loop);
     this.audio.setFftSize(s.fftSize);
     this.visualizer?._applyPreviewResolution?.();
+    this._applyLanguage(s.language, { silent: true });
+  }
+
+  /** 切换界面语言，并把带 data-i18n 的静态节点刷一遍。 */
+  _applyLanguage(code = this.state.settings.language, { silent = false } = {}) {
+    const next = normalizeLanguage(code);
+    this.state.settings.language = next;
+    setLanguage(next);
+    if (this.dom?.languageSelect) this.dom.languageSelect.value = next;
+    applyStaticDom();
+    if (!silent) {
+      const label = LANGUAGES.find((item) => item.code === next)?.label || next;
+      this._toast(`${t('settings.language')} · ${label}`, 'info', 1800);
+    }
+    return next;
   }
 
   _applySfxSettings() {
@@ -1586,8 +1603,11 @@ class NeonScopeApp {
       this._persist();
       this._toast(`垂直同步 · ${d.previewVsync.checked ? '开启' : '关闭'}`, 'info', 1600);
     });
-    d.profilerToggle?.addEventListener('change', () => {
-      this.state.settings.profiler = d.profilerToggle.checked;
+    d.languageSelect?.addEventListener('change', () => {
+      this._applyLanguage(d.languageSelect.value);
+      this._persist();
+    });
+    d.profilerToggle?.addEventListener('change', () => {      this.state.settings.profiler = d.profilerToggle.checked;
       if (this.visualizer) {
         this.visualizer._needsRedraw = true;
         if (!d.profilerToggle.checked) this.visualizer.moduleCosts.clear();

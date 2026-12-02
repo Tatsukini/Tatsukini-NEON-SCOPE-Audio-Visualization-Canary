@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
@@ -383,7 +383,7 @@
             </div>
 
             <div class="inspector-section">
-              <div class="section-head"><span>位置与尺寸</span><em>GEOMETRY</em></div>
+              <div class="section-head"><span data-i18n="inspector.geometry">位置与尺寸</span><em>GEOMETRY</em></div>
               <div class="xywh-grid">
                 <label>X<input type="number" id="propX" step="1" /></label>
                 <label>Y<input type="number" id="propY" step="1" /></label>
@@ -398,7 +398,7 @@
             </div>
 
             <div class="inspector-section">
-              <div class="section-head"><span>模块外观</span><em>STYLE</em></div>
+              <div class="section-head"><span data-i18n="inspector.appearance">模块外观</span><em>STYLE</em></div>
               <label class="check-row"><input type="checkbox" id="useGlobalColor" checked /><span>跟随全局主色</span></label>
               <button class="color-well module-color-well" id="moduleColorPickBtn" type="button">
                 <span class="color-well-swatch" id="moduleColorSwatch"></span>
@@ -409,19 +409,19 @@
                 <span class="color-well-action">色盘</span>
               </button>
               <div class="field-row">
-                <label class="field-label">窗口透明度 <output id="bgOpacityOut">100%</output></label>
+                <label class="field-label"><span data-i18n="appearance.windowOpacity">窗口透明度</span> <output id="bgOpacityOut">100%</output></label>
                 <input id="bgOpacity" type="range" min="0" max="100" value="100" />
               </div>
               <div class="field-row">
-                <label class="field-label">图表透明度 <output id="chartOpacityOut">100%</output></label>
+                <label class="field-label"><span data-i18n="appearance.chartOpacity">图表透明度</span> <output id="chartOpacityOut">100%</output></label>
                 <input id="chartOpacity" type="range" min="0" max="100" value="100" />
               </div>
               <div class="field-row">
-                <label class="field-label">全局透明度 <output id="opacityOut">100%</output></label>
+                <label class="field-label"><span data-i18n="appearance.globalOpacity">全局透明度</span> <output id="opacityOut">100%</output></label>
                 <input id="opacity" type="range" min="0" max="100" value="100" />
               </div>
               <div class="field-row">
-                <label class="field-label">旋转 <output id="rotationOut">0°</output></label>
+                <label class="field-label"><span data-i18n="appearance.rotation">旋转</span> <output id="rotationOut">0°</output></label>
                 <input id="rotation" type="range" min="-180" max="180" step="1" value="0" />
               </div>
               <label class="check-row"><input type="checkbox" id="moduleVisible" checked /><span>在画面中显示此模块</span></label>
@@ -438,7 +438,7 @@
             </div>
 
             <div class="inspector-section">
-              <div class="section-head"><span>图层</span><em>LAYER</em></div>
+              <div class="section-head"><span data-i18n="inspector.layer">图层</span><em>LAYER</em></div>
               <div class="layer-buttons">
                 <button class="mini-action" id="layerUpBtn">上移一层</button>
                 <button class="mini-action" id="layerDownBtn">下移一层</button>
@@ -447,7 +447,7 @@
             </div>
 
             <div class="inspector-section">
-              <div class="section-head"><span>模块信息</span><em>ABOUT</em></div>
+              <div class="section-head"><span data-i18n="inspector.about">模块信息</span><em>ABOUT</em></div>
               <p class="module-about" id="moduleAbout"></p>
             </div>
 
@@ -761,14 +761,14 @@
       </div>
       <div class="settings-layout">
         <nav class="settings-nav">
-          <button class="settings-nav-btn active" data-settings-tab="appearance" title="外观"><span class="settings-nav-num">01</span><span class="settings-nav-label">外观</span></button>
-          <button class="settings-nav-btn" data-settings-tab="background" title="背景"><span class="settings-nav-num">02</span><span class="settings-nav-label">背景</span></button>
-          <button class="settings-nav-btn" data-settings-tab="interface" title="界面"><span class="settings-nav-num">03</span><span class="settings-nav-label">界面</span></button>
-          <button class="settings-nav-btn" data-settings-tab="motion" title="动效"><span class="settings-nav-num">04</span><span class="settings-nav-label">动效</span></button>
-          <button class="settings-nav-btn" data-settings-tab="engine" title="硬件"><span class="settings-nav-num">05</span><span class="settings-nav-label">硬件</span></button>
-          <button class="settings-nav-btn" data-settings-tab="plugins" title="插件"><span class="settings-nav-num">06</span><span class="settings-nav-label">插件</span></button>
-          <button class="settings-nav-btn" data-settings-tab="files" title="文件"><span class="settings-nav-num">07</span><span class="settings-nav-label">文件</span></button>
-          <button class="settings-nav-btn" data-settings-tab="about" title="关于"><span class="settings-nav-num">08</span><span class="settings-nav-label">关于</span></button>
+          <button class="settings-nav-btn active" data-settings-tab="appearance" title="外观"><span class="settings-nav-num">01</span><span class="settings-nav-label" data-i18n="settings.nav.appearance">外观</span></button>
+          <button class="settings-nav-btn" data-settings-tab="background" title="背景"><span class="settings-nav-num">02</span><span class="settings-nav-label" data-i18n="settings.nav.background">背景</span></button>
+          <button class="settings-nav-btn" data-settings-tab="interface" title="界面"><span class="settings-nav-num">03</span><span class="settings-nav-label" data-i18n="settings.nav.interface">界面</span></button>
+          <button class="settings-nav-btn" data-settings-tab="motion" title="动效"><span class="settings-nav-num">04</span><span class="settings-nav-label" data-i18n="settings.nav.motion">动效</span></button>
+          <button class="settings-nav-btn" data-settings-tab="engine" title="硬件"><span class="settings-nav-num">05</span><span class="settings-nav-label" data-i18n="settings.nav.engine">硬件</span></button>
+          <button class="settings-nav-btn" data-settings-tab="plugins" title="插件"><span class="settings-nav-num">06</span><span class="settings-nav-label" data-i18n="settings.nav.plugins">插件</span></button>
+          <button class="settings-nav-btn" data-settings-tab="files" title="文件"><span class="settings-nav-num">07</span><span class="settings-nav-label" data-i18n="settings.nav.files">文件</span></button>
+          <button class="settings-nav-btn" data-settings-tab="about" title="关于"><span class="settings-nav-num">08</span><span class="settings-nav-label" data-i18n="settings.nav.about">关于</span></button>
           <div class="settings-nav-spacer"></div>
           <button class="settings-nav-btn accent" id="openShortcutsBtn" title="快捷键"><span class="settings-nav-num">⌘</span><span class="settings-nav-label">快捷键</span></button>
         </nav>
@@ -907,6 +907,20 @@
                 <button class="mode-btn" data-ui-mode-btn="light"><b>浅色模式</b><span>LIGHT</span></button>
               </div>
               <p class="section-help">浅色 / 深色会覆盖主题的明暗底色，但保留主题的几何结构和强调色。</p>
+            </div>
+            <div class="setting-block">
+              <div class="setting-block-head"><span>界面语言</span><em>LANGUAGE</em></div>
+              <label class="module-option-field"><span data-i18n="settings.language">界面语言</span>
+                <select id="languageSelect">
+                  <option value="zh-CN">简体中文</option>
+                  <option value="en">English</option>
+                  <option value="fr">Français</option>
+                  <option value="ru">Русский</option>
+                  <option value="es">Español</option>
+                  <option value="ja">日本語</option>
+                </select>
+              </label>
+              <p class="section-help" data-i18n="settings.languageHint">切换后立即生效，会记在本机设置里。</p>
             </div>
             <div class="setting-block">
               <div class="setting-block-head"><span>界面缩放</span><em>UI SCALE</em></div>
