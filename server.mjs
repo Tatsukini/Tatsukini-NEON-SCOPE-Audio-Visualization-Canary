@@ -1,8 +1,8 @@
-// Copyright (C) 2026 Tatsukini
+﻿// Copyright (C) 2026 Tatsukini
 import http from 'node:http';
 import dns from 'node:dns/promises';
 import { createReadStream, createWriteStream, statSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, stat, statfs, readdir, rename } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat, statfs, readdir, rename, copyFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -500,6 +500,90 @@ async function handleAudioSource(req, res) {
   }
 }
 
+/** HDR10：请求体是一路 RGBA16F 裸帧（rgba64le），直接灌进 FFmpeg 的 stdin。 */
+async function handleHdrEncode(req, res) {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
+  const ffmpeg = await getFfmpegInfo();
+  if (!ffmpeg.ok) return sendJson(res, 503, { error: '未检测到 FFmpeg，无法做 HDR10 编码' });
+
+  const width = Math.max(2, Math.min(7680, Number(req.headers['x-hdr-width']) || 1920));
+  const height = Math.max(2, Math.min(4320, Number(req.headers['x-hdr-height']) || 1080));
+  const fps = Math.max(1, Math.min(240, Number(req.headers['x-hdr-fps']) || 60));
+  const base = safeName(req.headers['x-output-name'], 'neon-scope-hdr');
+  const present = Math.max(100, Math.min(4000, Number(req.headers['x-hdr-master-nits']) || 1000));
+  const maxCll = Math.max(100, Math.min(4000, Number(req.headers['x-hdr-max-cll']) || 1000));
+  const maxFall = Math.max(50, Math.min(4000, Number(req.headers['x-hdr-max-fall']) || 400));
+  const crf = Math.max(0, Math.min(51, Math.round(Number(req.headers['x-hdr-crf']) || 18)));
+
+  const tmpRoot = path.join(ROOT, '.neon-scope-tmp');
+  await mkdir(tmpRoot, { recursive: true });
+  const tmpDir = await mkdtemp(path.join(tmpRoot, 'hdr-'));
+  const output = path.join(tmpDir, `${base.replace(/[^\w.-]/g, '_') || 'hdr'}.mkv`);
+  const masterDisplay = `G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(${present},1)`;
+
+  const args = [
+    '-y',
+    '-f', 'rawvideo',
+    '-pix_fmt', 'rgba64le',
+    '-s', `${width}x${height}`,
+    '-framerate', String(fps),
+    '-i', 'pipe:0',
+    '-an',
+    '-vf', 'format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv',
+    '-c:v', 'libx265',
+    '-preset', 'medium',
+    '-crf', String(crf),
+    '-x265-params',
+    `hdr10=1:hdr10-opt=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=${masterDisplay}:max-cll=${maxCll},${maxFall}`,
+    '-color_primaries', 'bt2020',
+    '-color_trc', 'smpte2084',
+    '-colorspace', 'bt2020nc',
+    output,
+  ];
+
+  const job = spawn('ffmpeg', args, { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
+  let errText = '';
+  job.stderr.on('data', (d) => {
+    errText += d.toString();
+    if (errText.length > 8000) errText = errText.slice(-8000);
+  });
+  const done = new Promise((resolve) => {
+    job.on('error', (err) => resolve({ code: -1, errText: `${errText}\n${err.message}` }));
+    job.on('close', (code) => resolve({ code, errText }));
+  });
+  req.on('aborted', () => { try { job.stdin.end(); } catch { /* already closed */ } });
+  try {
+    await pipeline(req, job.stdin);
+  } catch (err) {
+    try { job.stdin.destroy(); } catch { /* ignore */ }
+  }
+  const result = await done;
+  if (result.code !== 0 || !existsSync(output)) {
+    await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    return sendJson(res, 500, { error: `HDR10 编码失败：${result.errText.slice(-800)}` });
+  }
+  const info = await stat(output);
+  // 调试用：带 X-HDR-Keep 时把产物留在磁盘上，方便本地验证。
+  if (req.headers['x-hdr-keep'] === '1') {
+    const keepDir = path.join(tmpRoot, 'hdr-keep');
+    await mkdir(keepDir, { recursive: true });
+    const keepPath = path.join(keepDir, path.basename(output));
+    await copyFile(output, keepPath);
+    console.log(`[hdr] kept ${keepPath}`);
+  }
+  const asciiName = `${base.replace(/[^\x20-\x7E]/g, '_')}.mkv`;
+  res.writeHead(200, {
+    'Content-Type': 'video/x-matroska',
+    'Content-Length': info.size,
+    'Content-Disposition': `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(`${base}.mkv`)}`,
+    'Cache-Control': 'no-store',
+  });
+  const stream = createReadStream(output);
+  stream.pipe(res);
+  stream.on('close', () => rm(tmpDir, { recursive: true, force: true }).catch(() => {}));
+  stream.on('error', () => rm(tmpDir, { recursive: true, force: true }).catch(() => {}));
+}
+
 async function handleConvert(req, res) {
   if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
   const ffmpeg = await getFfmpegInfo();
@@ -956,6 +1040,13 @@ const server = http.createServer((req, res) => {
       hwVendors: info.hwVendors || [],
       tempFreeBytes: await freeSpaceBytes(ROOT),
     }));
+    return;
+  }
+  if (req.url?.startsWith('/api/hdr-encode')) {
+    handleHdrEncode(req, res).catch((err) => {
+      console.error(err);
+      if (!res.headersSent) sendJson(res, 500, { error: err?.message || 'HDR10 编码失败' });
+    });
     return;
   }
   if (req.url?.startsWith('/api/autosave')) {
