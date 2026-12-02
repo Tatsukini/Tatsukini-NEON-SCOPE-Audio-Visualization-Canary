@@ -327,14 +327,22 @@ export class VideoExporter {
       }
     };
 
-    const startedWall = performance.now();
+    // 关键：帧的时间轴必须跟着「媒体时间」走，不能跟着我们的抓帧速度走。
+    // 以前按墙钟算 due，抓得慢了就等于把音频时间压缩进更少的帧里，
+    // 播放出来就是忽快忽慢。这里改成：媒体时间按当前播放速率积分，
+    // 抓不过来就把引擎降速，保证第 k 帧永远对应媒体的 k/fps 秒。
+    let mediaTime = 0;
+    let lastTick = performance.now();
+    let currentRate = 1;
+    let capCount = 0;
+    let capStart = lastTick;
     try {
       while (sent < frameCount && !this.cancelled) {
         await new Promise((resolve) => requestAnimationFrame(resolve));
-        const elapsed = (performance.now() - startedWall) / 1000;
-        const due = Math.min(frameCount, Math.ceil(elapsed * fps + 0.0001));
-        // 一次 rAF 最多抓一帧：以前一口气补多帧，抓到的是同一张画布的重复内容，
-        // 于是文件标 30fps、实际画面只有渲染器真正重绘的那几次（7~11fps）。
+        const now = performance.now();
+        mediaTime += ((now - lastTick) / 1000) * currentRate;
+        lastTick = now;
+        const due = Math.min(frameCount, Math.ceil(mediaTime * fps));
         if (sent < due) {
           const image = readCtx.getImageData(0, 0, width, height);
           pending.push(image.data);
@@ -342,16 +350,29 @@ export class VideoExporter {
           sent += 1;
           if (pending.length >= perChunk || pendingBytes >= chunkTarget) await flush();
         }
-        const mediaTime = sent / fps;
+        capCount += 1;
+        if (capCount >= 20) {
+          const capFps = capCount / Math.max(0.001, (now - capStart) / 1000);
+          if (capFps < fps * 0.98) {
+            const next = Math.max(0.15, Math.min(1, capFps / fps));
+            if (Math.abs(next - currentRate) > 0.02) {
+              currentRate = next;
+              this.engine.setPlaybackRate(currentRate);
+              this._log('[hdr] 抓帧跟不上，降速到 ' + currentRate.toFixed(2) + 'x（保证不丢帧、不变速）');
+            }
+          }
+          capCount = 0;
+          capStart = now;
+        }
+        const shown = sent / fps;
         this.onProgress({
           phase: 'recording',
-          percent: Math.min(0.9, (mediaTime / duration) * 0.9),
-          time: mediaTime,
+          percent: Math.min(0.9, (shown / duration) * 0.9),
+          time: shown,
           duration,
-          message: `HDR10 · ${formatSeconds(mediaTime)} / ${formatSeconds(duration)}`,
+          message: 'HDR10 · ' + formatSeconds(shown) + ' / ' + formatSeconds(duration),
         });
-      }
-      await flush();
+      }      await flush();
     } catch (err) {
       this.engine.stop();
       this.visualizer.setExportMode(false);
