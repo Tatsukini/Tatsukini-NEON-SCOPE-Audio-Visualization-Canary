@@ -311,9 +311,9 @@ internal sealed class ServerHost : IAsyncDisposable
                 var masterDisplay = $"G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L({present},1)";
                 var args = new List<string>
                 {
-                    "-y", "-f", "rawvideo", "-pix_fmt", "rgba64le",
+                    "-y", "-f", "rawvideo", "-pix_fmt", "rgba",
                     "-s", $"{width}x{height}", "-framerate", fps.ToString(), "-i", "pipe:0",
-                    "-an", "-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv",
+                    "-an", "-vf", "zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt2020:t=smpte2084:m=bt2020nc:r=tv:npl=1000,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv",
                     "-c:v", "libx265", "-preset", "medium", "-crf", crf.ToString(),
                     "-x265-params",
                     $"hdr10=1:hdr10-opt=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display={masterDisplay}:max-cll={maxCll},{maxFall}",

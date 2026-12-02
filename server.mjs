@@ -525,10 +525,11 @@ function hdrArgsFor(width, height, fps, outputPath, crf, present, maxCll, maxFal
   const masterDisplay = `G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(${present},1)`;
   return [
     '-y',
-    '-f', 'rawvideo', '-pix_fmt', 'rgba64le',
+    '-f', 'rawvideo', '-pix_fmt', 'rgba',
     '-s', `${width}x${height}`, '-framerate', String(fps), '-i', 'pipe:0',
     '-an',
-    '-vf', 'format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv',
+    // 色调映射交给 zimg：SDR(bt709) → 线性 → BT.2020 / PQ，npl 决定 SDR 白映射到多少 nit。
+    '-vf', 'zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt2020:t=smpte2084:m=bt2020nc:r=tv:npl=1000,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv',
     '-c:v', 'libx265', '-preset', 'medium', '-crf', String(crf),
     '-x265-params',
     `hdr10=1:hdr10-opt=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=${masterDisplay}:max-cll=${maxCll},${maxFall}`,
@@ -672,7 +673,8 @@ async function handleHdrEncode(req, res) {
     '-framerate', String(fps),
     '-i', 'pipe:0',
     '-an',
-    '-vf', 'format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv',
+    // 色调映射交给 zimg：SDR(bt709) → 线性 → BT.2020 / PQ，npl 决定 SDR 白映射到多少 nit。
+    '-vf', 'zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt2020:t=smpte2084:m=bt2020nc:r=tv:npl=1000,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv',
     '-c:v', 'libx265',
     '-preset', 'medium',
     '-crf', String(crf),

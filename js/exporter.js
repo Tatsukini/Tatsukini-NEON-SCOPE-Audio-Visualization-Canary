@@ -246,14 +246,11 @@ export class VideoExporter {
    * 由 FFmpeg 编成 10 bit HEVC 并写入 HDR10 静态元数据。
    */
   async _startHdr({ width, height, fps, duration, filename, audioAsset = null, exposure = 1.85 }) {
-    const { HdrTap } = await import('./hdr.js');
-    const tap = new HdrTap(width, height);
-    if (!tap.ok) {
-      this.active = false;
-      throw new Error(`HDR10 不可用：${tap.error}`);
-    }
-    tap.exposure = exposure;
-    this._log(`[hdr] ${width}×${height} · ${fps} FPS · PQ 编码 · RGBA16F 读回`);
+    // 不再自己写 PQ/色调映射着色器：直接交 8bit sRGB 给 FFmpeg，
+    // 由 zimg（zscale）按标准做 SDR→HDR10 转换，我们只负责出帧。
+    const readCtx = this.visualizer.ctx;
+    const tap = { ok: true };
+    this._log('[hdr] ' + width + 'x' + height + ' · ' + fps + ' FPS · sRGB 出帧 → zscale 转 PQ');
 
     let audioId = null;
     if (audioAsset?.bytes?.byteLength) {
@@ -306,7 +303,7 @@ export class VideoExporter {
     await this.engine.play(0);
 
     const frameCount = Math.max(1, Math.round(duration * fps));
-    const frameBytes = width * height * 8;
+    const frameBytes = width * height * 4;
     // 单块控制在 8 MB 上下，兼顾往返次数和内存。
     const chunkTarget = 48 * 1024 * 1024;
     const perChunk = Math.max(1, Math.floor(chunkTarget / frameBytes));
@@ -337,17 +334,12 @@ export class VideoExporter {
         const elapsed = (performance.now() - startedWall) / 1000;
         const due = Math.min(frameCount, Math.ceil(elapsed * fps + 0.0001));
         while (sent < due) {
-          const pixels = tap.capture(this.visualizer.canvas);
-          if (pixels) {
-            const copy = new Uint8Array(pixels.byteLength);
-            copy.set(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength));
-            pending.push(copy);
-            pendingBytes += copy.byteLength;
-            sent += 1;
-            if (pending.length >= perChunk || pendingBytes >= chunkTarget) await flush();
-          } else {
-            sent += 1;
-          }
+          const image = readCtx.getImageData(0, 0, width, height);
+          const copy = new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength).slice();
+          pending.push(copy);
+          pendingBytes += copy.byteLength;
+          sent += 1;
+          if (pending.length >= perChunk || pendingBytes >= chunkTarget) await flush();
         }
         const mediaTime = sent / fps;
         this.onProgress({
