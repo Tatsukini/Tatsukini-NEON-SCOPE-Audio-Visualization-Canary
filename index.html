@@ -707,34 +707,34 @@
     <div class="modal-backdrop" data-close="help"></div>
     <div class="modal-card help-card">
       <div class="modal-head">
-        <div><span class="eyebrow">FIELD MANUAL</span><h2 id="helpTitle">工作台指南</h2></div>
+        <div><span class="eyebrow">FIELD MANUAL</span><h2 id="helpTitle" data-i18n="help.title">工作台指南</h2></div>
         <button class="icon-btn small" data-close="help" aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button>
       </div>
       <div class="modal-body help-body">
         <div class="help-grid">
           <div class="help-block">
-            <h3>01 / 快速开始</h3>
-            <p>导入音频，或使用内置 DEMO。按空格播放，所有仪表会实时响应。MIDI 只驱动钢琴卷帘可视化，不生成音频，也不会替换当前音轨。</p>
+            <h3 data-i18n="help.quickTitle">01 / 快速开始</h3>
+            <p data-i18n="help.quickBody">导入音频，或使用内置 DEMO。按空格播放，所有仪表会实时响应。MIDI 只驱动钢琴卷帘可视化，不生成音频，也不会替换当前音轨。</p>
           </div>
           <div class="help-block">
-            <h3>02 / 布局编辑</h3>
-            <p>顶部「编辑」开启后，可直接拖动模块，拖动右下角改变尺寸。开启「吸附对齐」后会吸附到网格、画布边缘、中心线和其他模块边缘。</p>
+            <h3 data-i18n="help.layoutTitle">02 / 布局编辑</h3>
+            <p data-i18n="help.layoutBody">顶部「编辑」开启后，可直接拖动模块，拖动右下角改变尺寸。开启「吸附对齐」后会吸附到网格、画布边缘、中心线和其他模块边缘。</p>
           </div>
           <div class="help-block">
-            <h3>03 / 视频导出</h3>
-            <p>导出为实时录制，输出画布分辨率与预览一致。MP4 会优先使用浏览器原生 H.264 编码；不支持时再调用本机 FFmpeg 转码。</p>
+            <h3 data-i18n="help.exportTitle">03 / 视频导出</h3>
+            <p data-i18n="help.exportBody">导出为实时录制，输出画布分辨率与预览一致。MP4 会优先使用浏览器原生 H.264 编码；不支持时再调用本机 FFmpeg 转码。</p>
           </div>
           <div class="help-block">
-            <h3>04 / 计算架构</h3>
-            <p>音频 FFT、节拍与电平分析在音频线程 / CPU 完成；背景等离子支持 WebGL GPU 着色器。示波器、频谱、声场等以 Canvas2D 合成。</p>
+            <h3 data-i18n="help.computeTitle">04 / 计算架构</h3>
+            <p data-i18n="help.computeBody">音频 FFT、节拍与电平分析在音频线程 / CPU 完成；背景等离子支持 WebGL GPU 着色器。示波器、频谱、声场等以 Canvas2D 合成。</p>
           </div>
         </div>
         <div class="shortcut-board">
-          <div><kbd>SPACE</kbd><span>播放 / 暂停</span></div>
-          <div><kbd>G</kbd><span>吸附开关</span></div>
-          <div><kbd>E</kbd><span>编辑模式</span></div>
-          <div><kbd>F</kbd><span>专注预览</span></div>
-          <div><kbd>L</kbd><span>循环</span></div>
+          <div><kbd>SPACE</kbd><span data-i18n="help.kbPlay">播放 / 暂停</span></div>
+          <div><kbd>G</kbd><span data-i18n="help.kbSnap">吸附开关</span></div>
+          <div><kbd>E</kbd><span data-i18n="help.kbEdit">编辑模式</span></div>
+          <div><kbd>F</kbd><span data-i18n="help.kbFocus">专注预览</span></div>
+          <div><kbd>L</kbd><span data-i18n="help.kbLoop">循环</span></div>
           <div><kbd>DEL</kbd><span>删除所选动作 / 模块</span></div>
           <div><kbd>← →</kbd><span>快退 / 快进 1 秒（长按连续）</span></div>
           <div><kbd>↑ ↓</kbd><span>微调位置</span></div>
@@ -752,7 +752,7 @@
       <div class="window-head" data-window-drag>
         <div class="window-title">
           <span class="eyebrow">PREFERENCES / NEON//SCOPE</span>
-          <h2 id="settingsTitle">设置</h2>
+          <h2 id="settingsTitle" data-i18n="bar.settings">设置</h2>
         </div>
         <div class="window-head-actions">
           <span class="window-shortcut">CTRL + ,</span>
