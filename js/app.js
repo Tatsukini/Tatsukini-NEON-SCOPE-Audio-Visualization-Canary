@@ -993,6 +993,9 @@ class NeonScopeApp {
       useGlobalColor: $('#useGlobalColor'), moduleColorPickBtn: $('#moduleColorPickBtn'), moduleColorSwatch: $('#moduleColorSwatch'),
       moduleColorValue: $('#moduleColorValue'),
       opacity: $('#opacity'), opacityOut: $('#opacityOut'), moduleVisible: $('#moduleVisible'),
+      bgOpacity: $('#bgOpacity'), bgOpacityOut: $('#bgOpacityOut'),
+      chartOpacity: $('#chartOpacity'), chartOpacityOut: $('#chartOpacityOut'),
+      rotation: $('#rotation'), rotationOut: $('#rotationOut'),
       layerUpBtn: $('#layerUpBtn'), layerDownBtn: $('#layerDownBtn'), duplicateBtn: $('#duplicateBtn'),
       moduleAbout: $('#moduleAbout'), previewQuality: $('#previewQuality'), exportPresetLabel: $('#exportPresetLabel'),
       openExportBtn: $('#openExportBtn'), autoSave: $('#autoSave'),
@@ -1293,7 +1296,13 @@ class NeonScopeApp {
       out.push({
         id, type: raw.type, x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h),
         color, colorAlpha: clamp(Number(raw.colorAlpha) || 1, 0, 1),
-        opacity: clamp(Number(raw.opacity) || 1, 0.05, 1),
+        opacity: raw.opacity === undefined ? 1 : clamp(Number(raw.opacity) || 0, 0, 1),
+        bgOpacity: raw.bgOpacity === undefined ? 1 : clamp(Number(raw.bgOpacity) || 0, 0, 1),
+        chartOpacity: raw.chartOpacity === undefined ? 1 : clamp(Number(raw.chartOpacity) || 0, 0, 1),
+        rotation: (() => {
+          const value = Number(raw.rotation);
+          return Number.isFinite(value) ? clamp(value, -180, 180) : 0;
+        })(),
         hidden: !!raw.hidden,
         title: typeof raw.title === 'string' ? raw.title.slice(0, 44) : null,
         options,
@@ -1893,10 +1902,26 @@ class NeonScopeApp {
     d.opacity.addEventListener('input', () => {
       const mod = this._selected();
       if (!mod) return;
-      mod.opacity = clamp(Number(d.opacity.value) / 100, 0.05, 1);
+      mod.opacity = clamp(Number(d.opacity.value) / 100, 0, 1);
       d.opacityOut.textContent = `${d.opacity.value}%`;
       this._persist();
     });
+    for (const [input, out, key, scale] of [
+      [d.bgOpacity, d.bgOpacityOut, 'bgOpacity', true],
+      [d.chartOpacity, d.chartOpacityOut, 'chartOpacity', true],
+      [d.rotation, d.rotationOut, 'rotation', false],
+    ]) {
+      if (!input) continue;
+      input.addEventListener('input', () => {
+        const mod = this._selected();
+        if (!mod) return;
+        const raw = Number(input.value);
+        const value = Number.isFinite(raw) ? raw : 0;
+        mod[key] = scale ? clamp(value / 100, 0, 1) : clamp(value, -180, 180);
+        if (out) out.textContent = scale ? `${Math.round(value)}%` : `${Math.round(value)}°`;
+        this._persist();
+      });
+    }
     d.moduleVisible.addEventListener('change', () => {
       const mod = this._selected();
       if (!mod) return;
@@ -3441,6 +3466,11 @@ class NeonScopeApp {
     if (cue.type === 'genre') return p.name || cue.value || 'genre';
     if (cue.type === 'intro') return `blur ${p.blur ?? 0}`;
     if (cue.type === 'batch') return p.batch || cue.value || 'call';
+    if (cue.type === 'modfx') {
+      const target = (this.state.modules || []).find((m) => m.id === p.target);
+      const name = target ? (target.title || MODULE_DEFS[target.type]?.name || target.type) : '模块动作';
+      return `模块动作 · ${name}`;
+    }
     return cue.value || cue.type;
   }
 
@@ -3583,7 +3613,7 @@ class NeonScopeApp {
     this.dom.timelineZoomLabel.textContent = `${Math.round((this._timelineZoom || 1) * 100)}%`;
     const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     const cues = this.state.animationCues.slice().sort((a, b) => a.time - b.time);
-    const labelsMap = { text: 'TEXT', subtitle: 'SUB', mash: 'MASH', color: 'COLOR', effect: 'FX', bpm: 'BPM', genre: 'GENRE', intro: 'INTRO', batch: 'CALL', flash: 'FLASH', tint: 'TINT', fade: 'FADE' };
+    const labelsMap = { text: 'TEXT', subtitle: 'SUB', mash: 'MASH', color: 'COLOR', effect: 'FX', bpm: 'BPM', genre: 'GENRE', intro: 'INTRO', batch: 'CALL', modfx: 'MODFX', flash: 'FLASH', tint: 'TINT', fade: 'FADE' };
     const trackIds = [];
     for (const cue of cues) {
       const track = Number.isInteger(cue.track) && cue.track >= 0 ? cue.track : 0;
@@ -3705,7 +3735,7 @@ class NeonScopeApp {
       this.dom.keyframeList.innerHTML = '<div class="kf-empty">总线为空。点击「新建动作」或在时间轴右键添加动画。</div>';
       return;
     }
-    const labels = { bpm: 'BPM', color: 'COLOR', genre: 'GENRE', effect: 'FX', intro: 'INTRO', text: 'TEXT', subtitle: 'SUB', mash: 'MASH', batch: 'CALL', flash: 'FLASH', tint: 'TINT', fade: 'FADE' };
+    const labels = { bpm: 'BPM', color: 'COLOR', genre: 'GENRE', effect: 'FX', intro: 'INTRO', text: 'TEXT', subtitle: 'SUB', mash: 'MASH', batch: 'CALL', modfx: 'MODFX', flash: 'FLASH', tint: 'TINT', fade: 'FADE' };
     this.dom.keyframeList.innerHTML = cues.map((cue, index) => {
       const start = clamp(cue.time / total, 0, 1) * 100;
       const width = Math.max(1, cue.duration / total * 100);
@@ -5423,7 +5453,25 @@ class NeonScopeApp {
     });
     this.dom.actionBuilderTime.addEventListener('input', () => this._updateActionBuilderPreview());
     this.dom.actionBuilderFields.addEventListener('input', () => this._updateActionBuilderPreview());
-    this.dom.actionBuilderFields.addEventListener('change', () => this._updateActionBuilderPreview());
+    this.dom.actionBuilderFields.addEventListener('change', (e) => {
+      // 切换「模块动作」的目标模块时，把该模块当前的坐标 / 旋转 / 透明度
+      // 带进表单，省得手填一遍再改。
+      if (e.target?.dataset?.actionField === 'target' && this.dom.actionBuilderType.value === 'modfx') {
+        const mod = (this.state.modules || []).find((m) => m.id === e.target.value);
+        if (mod) {
+          const put = (name, value) => {
+            const el = this.dom.actionBuilderFields.querySelector(`[data-action-field="${name}"]`);
+            if (el) el.value = String(value);
+          };
+          put('x', mod.x); put('y', mod.y);
+          put('rotation', mod.rotation ?? 0);
+          put('opacity', mod.opacity ?? 1);
+          put('bgOpacity', mod.bgOpacity ?? 1);
+          put('chartOpacity', mod.chartOpacity ?? 1);
+        }
+      }
+      this._updateActionBuilderPreview();
+    });
     this.dom.actionBuilderFields.addEventListener('click', (e) => {
       const pageBtn = e.target.closest('[data-action-page-btn]');
       if (pageBtn) {
@@ -5615,7 +5663,10 @@ class NeonScopeApp {
 
   _automationBase(cue, prop, spec) {
     const p = cue.params || {};
-    if (prop === 'opacity') return 1;
+    if (prop === 'opacity') return p.opacity ?? 1;
+    if (prop === 'bgOpacity') return p.bgOpacity ?? 1;
+    if (prop === 'chartOpacity') return p.chartOpacity ?? 1;
+    if (prop === 'rotation') return p.rotation ?? 0;
     if (prop === 'x') return p.x ?? 0;
     if (prop === 'y') return p.y ?? (cue.type === 'subtitle' ? 360 : 0);
     if (prop === 'size') return p.size ?? (cue.type === 'subtitle' ? 26 : 86);
@@ -5980,7 +6031,7 @@ class NeonScopeApp {
 
   _openActionBuilder(type = 'effect', cue = null, atTime = null) {
     if (!this.dom.actionBuilderModal) return;
-    if (cue && !['bpm', 'color', 'genre', 'effect', 'intro', 'text', 'subtitle', 'mash', 'batch'].includes(cue.type)) {
+    if (cue && !['bpm', 'color', 'genre', 'effect', 'intro', 'text', 'subtitle', 'mash', 'batch', 'modfx'].includes(cue.type)) {
       this._toast('该旧动作请在动画脚本区直接编辑', 'info');
       return;
     }
@@ -6056,6 +6107,16 @@ class NeonScopeApp {
       set('role', p.role || 'main');
       set('x', p.x ?? 0.5);
       set('y', p.y ?? 0.95);
+    }
+    if (cue.type === 'modfx') {
+      set('target', p.target || '');
+      set('x', p.x ?? 0);
+      set('y', p.y ?? 0);
+      set('rotation', p.rotation ?? 0);
+      set('opacity', p.opacity ?? 1);
+      set('bgOpacity', p.bgOpacity ?? 1);
+      set('chartOpacity', p.chartOpacity ?? 1);
+      set('duration', cue.duration);
     }
     this._updateActionBuilderPreview();
   }
@@ -6240,6 +6301,29 @@ class NeonScopeApp {
         this._actionField('y', 'Y', { type: 'number', value: '0.95', step: 0.01 }),
         `<p class="action-builder-note">动作组需先在动画脚本中定义；这里生成 call 调用。</p>`,
       ].join('');
+    } else if (type === 'modfx') {
+      const mods = (this.state.modules || []).filter((m) => MODULE_DEFS[m.type]);
+      const options = mods.map((m) => [m.id, `${MODULE_DEFS[m.type].name}${m.title ? ` · ${m.title}` : ''}`]);
+      const selected = mods.some((m) => m.id === this.state.selectedId) ? this.state.selectedId : (options[0]?.[0] || '');
+      const target = mods.find((m) => m.id === selected) || null;
+      const page1 = [
+        this._actionSelect('target', '目标模块', options.length ? options : [['none', '（当前没有模块）']], selected, { wide: true }),
+        this._actionField('x', 'X 坐标', { type: 'number', value: String(target?.x ?? 0), min: 0, max: 1920, step: 1 }),
+        this._actionField('y', 'Y 坐标', { type: 'number', value: String(target?.y ?? 0), min: 0, max: 1080, step: 1 }),
+        this._actionField('rotation', '旋转（度）', { type: 'number', value: String(target?.rotation ?? 0), min: -180, max: 180, step: 1 }),
+        `<p class="action-builder-note">坐标是舞台绝对坐标（1920 × 1080）。关键帧管理器里可以对坐标、旋转、三种透明度分别打点。</p>`,
+      ].join('');
+      const page2 = [
+        this._actionField('opacity', '全局透明度（0–1）', { type: 'number', value: String(target?.opacity ?? 1), min: 0, max: 1, step: 0.01 }),
+        this._actionField('bgOpacity', '窗口透明度（0–1）', { type: 'number', value: String(target?.bgOpacity ?? 1), min: 0, max: 1, step: 0.01 }),
+        this._actionField('chartOpacity', '图表透明度（0–1）', { type: 'number', value: String(target?.chartOpacity ?? 1), min: 0, max: 1, step: 0.01 }),
+        this._actionField('duration', '持续（0 = 常驻）', { type: 'number', value: '0', min: 0, step: 0.1 }),
+        `<button class="mini-action action-builder-reset" data-action-reset type="button">恢复为原本设置</button>`,
+      ].join('');
+      body = `
+        <div class="action-builder-page" data-action-page-index="1">${page1}</div>
+        <div class="action-builder-page hidden" data-action-page-index="2">${page2}</div>
+        ${this._actionPager()}`;
     }
     d.innerHTML = body;
     this._setActionBuilderPage(1);
@@ -6287,6 +6371,19 @@ class NeonScopeApp {
       const role = split === 'true' ? ` role=${this._actionFieldValue('role') || 'main'}` : '';
       return `${time} call ${this._actionFieldValue('batch') || 'batch-name'} split=${split}${role} x=${this._actionFieldValue('x') || '0.5'} y=${this._actionFieldValue('y') || '0.95'}`;
     }
+    if (type === 'modfx') {
+      return [
+        `${time} modfx`,
+        `target=${this._actionFieldValue('target') || 'none'}`,
+        `x=${this._actionFieldValue('x') || '0'}`,
+        `y=${this._actionFieldValue('y') || '0'}`,
+        `rotation=${this._actionFieldValue('rotation') || '0'}`,
+        `opacity=${this._actionFieldValue('opacity') || '1'}`,
+        `bgOpacity=${this._actionFieldValue('bgOpacity') || '1'}`,
+        `chartOpacity=${this._actionFieldValue('chartOpacity') || '1'}`,
+        `duration=${this._actionFieldValue('duration') || '0'}`,
+      ].join(' ');
+    }
     return `${time} bpm 180`;
   }
 
@@ -6329,7 +6426,7 @@ class NeonScopeApp {
   _renderAnimationCues() {
     if (!this.dom.animCueList) return;
     this._normalizeCueTracks();
-    const labels = { flash: '闪白', text: '文字', subtitle: '字幕', tint: '染色', fade: '淡出', effect: '效果', mash: '标题卡', color: '调色', bpm: 'BPM', genre: '流派', intro: '开场', batch: '动作组' };
+    const labels = { flash: '闪白', text: '文字', subtitle: '字幕', tint: '染色', fade: '淡出', effect: '效果', mash: '标题卡', color: '调色', bpm: 'BPM', genre: '流派', intro: '开场', batch: '动作组', modfx: '模块动作' };
     const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     const cues = this.state.animationCues || [];
     if (!cues.length) {
@@ -6347,6 +6444,7 @@ class NeonScopeApp {
         : cue.type === 'genre' ? (p.name || cue.value)
         : cue.type === 'intro' ? `blur ${p.blur ?? 0}`
         : cue.type === 'batch' ? (p.batch || cue.value)
+        : cue.type === 'modfx' ? this._timelineLabel(cue)
         : (p.text || cue.value || '');
       return `
       <div class="anim-cue">
@@ -8346,8 +8444,14 @@ class NeonScopeApp {
     d.propY.value = mod.y;
     d.propW.value = mod.w;
     d.propH.value = mod.h;
-    d.opacity.value = Math.round(mod.opacity * 100);
-    d.opacityOut.textContent = `${Math.round(mod.opacity * 100)}%`;
+    d.opacity.value = Math.round((mod.opacity ?? 1) * 100);
+    d.opacityOut.textContent = `${Math.round((mod.opacity ?? 1) * 100)}%`;
+    d.bgOpacity.value = Math.round((mod.bgOpacity ?? 1) * 100);
+    d.bgOpacityOut.textContent = `${Math.round((mod.bgOpacity ?? 1) * 100)}%`;
+    d.chartOpacity.value = Math.round((mod.chartOpacity ?? 1) * 100);
+    d.chartOpacityOut.textContent = `${Math.round((mod.chartOpacity ?? 1) * 100)}%`;
+    d.rotation.value = Math.round(mod.rotation || 0);
+    d.rotationOut.textContent = `${Math.round(mod.rotation || 0)}°`;
     d.moduleVisible.checked = !mod.hidden;
     d.useGlobalColor.checked = !mod.color;
     this._syncModuleColorFields(mod);
@@ -11015,6 +11119,19 @@ function parseAnimationScript(text) {
       base.params.bpm = num('bpm', Number(rest) || 120);
       base.duration = Math.max(0.1, num('duration', 0.35));
       base.value = String(base.params.bpm);
+    } else if (type === 'modfx') {
+      const target = tokens.target || firstBare || '';
+      if (!target || target === 'none') continue;
+      base.type = 'modfx';
+      base.params.target = target;
+      base.params.x = num('x', 0);
+      base.params.y = num('y', 0);
+      base.params.rotation = clamp(num('rotation', 0), -180, 180);
+      base.params.opacity = clamp(num('opacity', 1), 0, 1);
+      base.params.bgOpacity = clamp(num('bgOpacity', 1), 0, 1);
+      base.params.chartOpacity = clamp(num('chartOpacity', 1), 0, 1);
+      base.duration = Math.max(0, num('duration', 0));
+      base.value = target;
     } else if (['flash', 'tint', 'fade'].includes(type)) {
       base.type = type;
       base.value = tokens.color || tokens.value || '';
@@ -11054,6 +11171,9 @@ function serializeAnimationCues(cues) {
       return `${t} color bg=${p.bg || '#DCDCE8'} primary=${p.primary || '#0F1C4A'} accent=${p.accent || '#DE9FCA'} ink=${p.ink || '#0a0a0a'} chartFollow=${p.chartFollow || 'custom'} duration=${Number(cue.duration).toFixed(2)} fadeIn=${Number(p.fadeIn || 0).toFixed(2)} fadeOut=${Number(p.fadeOut || 0).toFixed(2)}`;
     }
     if (cue.type === 'bpm') return `${t} bpm ${p.bpm ?? cue.value ?? 120}`;
+    if (cue.type === 'modfx') {
+      return `${t} modfx target=${p.target || 'none'} x=${p.x ?? 0} y=${p.y ?? 0} rotation=${p.rotation ?? 0} opacity=${p.opacity ?? 1} bgOpacity=${p.bgOpacity ?? 1} chartOpacity=${p.chartOpacity ?? 1} duration=${Number(cue.duration).toFixed(2)}`;
+    }
     return `${t} ${cue.type}${cue.value ? ` text="${String(cue.value).replace(/"/g, '\\"')}"` : ''} duration=${Number(cue.duration).toFixed(2)}`;
   }).join('\n');
 }

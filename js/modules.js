@@ -119,8 +119,15 @@ function drawCard(ctx, mod, accent, env) {
   const titleText = palette.text || '#f7eef3';
   const micro = rgba(palette.chart || accent, 0.55);
 
+  const body = {
+    x: x + 1, y: y + HEAD_H + 1, w: w - 2, h: h - HEAD_H - 2, head: HEAD_H, accent, rgb,
+  };
+  // 「窗口透明度」只作用于面板本身；为 0 时完全不画，图表内容仍按图表透明度绘制。
+  const win = clamp(mod.bgOpacity ?? 1, 0, 1);
+  if (win <= 0.001) return body;
+
   ctx.save();
-  ctx.globalAlpha = clamp(mod.opacity ?? 1, 0.05, 1);
+  ctx.globalAlpha = win;
 
   // Panel body.
   if (glow > 0.02) {
@@ -176,12 +183,12 @@ function drawCard(ctx, mod, accent, env) {
 
   // Header icon.
   ctx.fillStyle = palette.chart || accent;
-  ctx.globalAlpha = (mod.opacity ?? 1) * 0.9;
+  ctx.globalAlpha = win * 0.9;
   mono(ctx, 8, '700');
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(def.glyph || '◈', x + 8, y + HEAD_H / 2 + 0.5);
-  ctx.globalAlpha = mod.opacity ?? 1;
+  ctx.globalAlpha = win;
 
   // Title with clipping.
   ctx.save();
@@ -219,9 +226,7 @@ function drawCard(ctx, mod, accent, env) {
 
   ctx.restore();
 
-  return {
-    x: x + 1, y: y + HEAD_H + 1, w: w - 2, h: h - HEAD_H - 2, head: HEAD_H, accent, rgb,
-  };
+  return body;
 }
 
 // ── Meter modules ───────────────────────────────────────────────────────────
@@ -286,12 +291,12 @@ function drawLevels(ctx, mod, body, frame, st, env) {
         const hot = t > 0.9;
         const col = hot ? '#ff6f86' : (t > 0.78 ? mixHex(accent, '#ffd479', (t - 0.78) / 0.12) : lighten(accent, 0.08));
         ctx.fillStyle = col;
-        ctx.globalAlpha = (mod.opacity ?? 1) * (0.82 + t * 0.18);
+        ctx.globalAlpha = (0.82 + t * 0.18);
         ctx.shadowColor = col;
         ctx.shadowBlur = 4;
         ctx.fillRect(x + 3, sy, barW - 6, Math.max(1, sh));
         ctx.shadowBlur = 0;
-        ctx.globalAlpha = mod.opacity ?? 1;
+        ctx.globalAlpha = 1;
       } else {
         ctx.fillStyle = 'rgba(255,255,255,.045)';
         ctx.fillRect(x + 3, sy, barW - 6, Math.max(1, sh));
@@ -302,9 +307,9 @@ function drawLevels(ctx, mod, body, frame, st, env) {
     if (showPeak) {
       const holdY = y + meterH * (1 - m.hold);
       ctx.fillStyle = m.hold > 0.93 ? '#ff6f86' : '#fff0f5';
-      ctx.globalAlpha = (mod.opacity ?? 1) * 0.9;
+      ctx.globalAlpha = 0.9;
       ctx.fillRect(x + 1, Math.max(y, Math.round(holdY)), barW - 2, 1.5);
-      ctx.globalAlpha = mod.opacity ?? 1;
+      ctx.globalAlpha = 1;
     }
 
     mono(ctx, 6.5, '500');
@@ -681,13 +686,13 @@ function drawScope(ctx, mod, body, frame, st, env) {
       if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
     }
     ctx.strokeStyle = color;
-    ctx.globalAlpha = (mod.opacity ?? 1) * alpha;
+    ctx.globalAlpha = alpha;
     ctx.lineWidth = widthPx;
     ctx.shadowColor = color;
     ctx.shadowBlur = 7 + env.settings.glow * 0.12;
     ctx.stroke();
     ctx.shadowBlur = 0;
-    ctx.globalAlpha = mod.opacity ?? 1;
+    ctx.globalAlpha = 1;
   }
 
   // Retained ghost traces.
@@ -714,10 +719,10 @@ function drawScope(ctx, mod, body, frame, st, env) {
       if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
     }
     ctx.strokeStyle = color;
-    ctx.globalAlpha = (mod.opacity ?? 1) * alpha;
+    ctx.globalAlpha = alpha;
     ctx.lineWidth = 0.9;
     ctx.stroke();
-    ctx.globalAlpha = mod.opacity ?? 1;
+    ctx.globalAlpha = 1;
   }
 
   if (mode !== 'R') trace(dataL, accent, 0.92, traceWidth);
@@ -825,7 +830,7 @@ function drawLissajous(ctx, mod, body, frame, st, env) {
   lc.globalCompositeOperation = 'source-over';
 
   ctx.save();
-  ctx.globalAlpha = (mod.opacity ?? 1) * 0.94;
+  ctx.globalAlpha = 0.94;
   ctx.drawImage(layer.canvas, x, y, w, h);
   ctx.restore();
 
@@ -1040,7 +1045,7 @@ function drawSpectrogram(ctx, mod, body, frame, st, env) {
 
   ctx.save();
   ctx.imageSmoothingEnabled = true;
-  ctx.globalAlpha = (mod.opacity ?? 1) * 0.96;
+  ctx.globalAlpha = 0.96;
   ctx.drawImage(layer.canvas, x, y, w, h);
   ctx.restore();
 
@@ -1306,7 +1311,7 @@ function drawStereometer(ctx, mod, body, frame, st, env) {
   lc.globalCompositeOperation = 'source-over';
 
   ctx.save();
-  ctx.globalAlpha = (mod.opacity ?? 1) * 0.95;
+  ctx.globalAlpha = 0.95;
   ctx.drawImage(layer.canvas, x, y, w, h);
   ctx.restore();
 
@@ -1967,7 +1972,7 @@ function drawPianoRoll(ctx, mod, body, frame, st, env) {
   for (const item of visible) {
     const { note, z, scale, px, py, pw, nh, color, active } = item;
     const depthAlpha = 0.30 + z * 0.70;
-    ctx.globalAlpha = (mod.opacity ?? 1) * depthAlpha * (active ? 1 : (0.30 + (note.velocity / 127) * 0.52));
+    ctx.globalAlpha = depthAlpha * (active ? 1 : (0.30 + (note.velocity / 127) * 0.52));
     ctx.fillStyle = color;
     if (active) {
       ctx.shadowColor = color;
@@ -1982,7 +1987,7 @@ function drawPianoRoll(ctx, mod, body, frame, st, env) {
     }
     ctx.shadowBlur = 0;
   }
-  ctx.globalAlpha = mod.opacity ?? 1;
+  ctx.globalAlpha = 1;
   ctx.restore();
 
   // MIDI overlay text: title and current chord.
@@ -2001,7 +2006,7 @@ function drawPianoRoll(ctx, mod, body, frame, st, env) {
   const titleFont = `600 ${titleSize}px "${titleFontName}", "Microsoft YaHei UI", sans-serif`;
   if (showTitle) {
     ctx.save();
-    ctx.globalAlpha = (mod.opacity ?? 1) * titleAlpha;
+    ctx.globalAlpha = titleAlpha;
     ctx.font = titleFont;
     ctx.fillStyle = titleColor;
     ctx.shadowColor = 'rgba(0,0,0,.65)';
@@ -2022,7 +2027,7 @@ function drawPianoRoll(ctx, mod, body, frame, st, env) {
     const chord = midiChordAt(midi, midiTime);
     if (chord) {
       ctx.save();
-      ctx.globalAlpha = mod.opacity ?? 1;
+      ctx.globalAlpha = 1;
       ctx.textAlign = titlePosition === 'topRight' ? 'left' : 'right';
       ctx.font = `600 ${Math.max(14, titleSize * 0.52)}px "Cascadia Code", monospace`;
       ctx.fillStyle = chordColor;
@@ -2430,9 +2435,9 @@ function drawBandRings(ctx, mod, body, frame, st, env) {
       ctx.fillStyle = 'rgba(255,255,255,.045)';
       ctx.fillRect(bx, y + h * 0.12, bw * 0.64, h * 0.88);
       ctx.fillStyle = colors[i];
-      ctx.globalAlpha = (mod.opacity ?? 1) * (0.35 + values[i] * 0.65);
+      ctx.globalAlpha = (0.35 + values[i] * 0.65);
       ctx.fillRect(bx, by, bw * 0.64, bh);
-      ctx.globalAlpha = mod.opacity ?? 1;
+      ctx.globalAlpha = 1;
       if (showLabels) {
         mono(ctx, 6, '500'); ctx.fillStyle = colors[i]; ctx.textAlign = 'center';
         ctx.fillText(labels[i], bx + bw * 0.32, y + h + 7);
@@ -2450,11 +2455,11 @@ function drawBandRings(ctx, mod, body, frame, st, env) {
     ctx.strokeStyle = colors[i];
     ctx.lineWidth = 3 + values[i] * 8;
     ctx.lineCap = 'round';
-    ctx.globalAlpha = (mod.opacity ?? 1) * (0.30 + values[i] * 0.70);
+    ctx.globalAlpha = (0.30 + values[i] * 0.70);
     ctx.beginPath();
     ctx.arc(cx, cy, rr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, values[i]));
     ctx.stroke();
-    ctx.globalAlpha = mod.opacity ?? 1;
+    ctx.globalAlpha = 1;
   }
   if (showLabels) {
     mono(ctx, 6, '500'); ctx.textAlign = 'left';
@@ -2492,9 +2497,9 @@ function drawPeakSpectrum(ctx, mod, body, frame, st, env) {
     const bh = Math.max(1, st.values[i] * h * 0.86);
     const barColor = i > bars * 0.66 ? highColor : (i > bars * 0.33 ? midColor : lowColor);
     ctx.fillStyle = barColor;
-    ctx.globalAlpha = (mod.opacity ?? 1) * (0.35 + st.values[i] * 0.65);
+    ctx.globalAlpha = (0.35 + st.values[i] * 0.65);
     ctx.fillRect(bx + bw * 0.18, floor - bh, Math.max(1, bw * 0.64), bh);
-    ctx.globalAlpha = mod.opacity ?? 1;
+    ctx.globalAlpha = 1;
     if (modOpt(mod, 'peakHold', true) && st.peaks[i] > 0.02) {
       ctx.fillStyle = rgba(barColor, 0.85);
       ctx.fillRect(bx + bw * 0.12, floor - st.peaks[i] * h * 0.86 - 1, Math.max(1, bw * 0.76), 1.5);
@@ -2571,7 +2576,7 @@ function drawCircularScope(ctx, mod, body, frame, st, env) {
   for (let ch = 0; ch < 2; ch++) {
     const data = ch === 0 ? left : right;
     ctx.strokeStyle = ch === 0 ? accent : '#68e8ff';
-    ctx.globalAlpha = (mod.opacity ?? 1) * (ch === 0 ? 0.9 : 0.55);
+    ctx.globalAlpha = (ch === 0 ? 0.9 : 0.55);
     ctx.beginPath();
     for (let i = 0; i <= samples; i++) {
       const value = clamp(data[Math.min(data.length - 1, i * step)] || 0, -1, 1);
@@ -2672,7 +2677,7 @@ function drawChladni(ctx, mod, body, frame, st, env) {
     }
     st.fieldCtx.putImageData(image, 0, 0);
     ctx.save();
-    ctx.globalAlpha = (mod.opacity ?? 1) * (isLight ? 0.58 : 0.78);
+    ctx.globalAlpha = (isLight ? 0.58 : 0.78);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(st.fieldCanvas, ox, oy, side, side);
     ctx.restore();
@@ -2742,7 +2747,7 @@ function drawChladni(ctx, mod, body, frame, st, env) {
   const half = side / 2;
   const scale = half * pulse * (1 + Math.sin(st.phase * 2.3) * (0.006 + amplitude * 0.012));
   ctx.fillStyle = sandColor;
-  ctx.globalAlpha = (mod.opacity ?? 1) * (0.42 + amplitude * 0.38);
+  ctx.globalAlpha = (0.42 + amplitude * 0.38);
   ctx.beginPath();
   const dot = Math.max(0.55, side / 620);
   for (let i = 0; i < sandCount; i++) {
@@ -3414,20 +3419,27 @@ export function unregisterPluginDrawer(id) {
 }
 
 export function drawVisualModule(ctx, mod, accent, env) {
-  if (!MODULE_DEFS[mod.type] || mod.hidden) return;
+  if (!MODULE_DEFS[mod.type] || mod.hidden) return null;
+  const pass = env.pass || 'all';
   const palette = env.palette || {
     bg: '#050308', window: '#171020', text: '#f7eef3', chart: accent,
   };
   const frameless = mod.type === 'midiOC' && modOpt(mod, 'frame', false) !== true;
-  const body = frameless
-    ? {
-      x: Math.round(mod.x), y: Math.round(mod.y), w: Math.round(mod.w), h: Math.round(mod.h),
-      head: 0, accent: palette.chart || accent, rgb: hexToRgb(palette.chart || accent),
+  let body = env.cardBody || null;
+  if (pass !== 'content') {
+    if (frameless) {
+      body = {
+        x: Math.round(mod.x), y: Math.round(mod.y), w: Math.round(mod.w), h: Math.round(mod.h),
+        head: 0, accent: palette.chart || accent, rgb: hexToRgb(palette.chart || accent),
+      };
+    } else if (!body) {
+      body = drawCard(ctx, mod, palette.chart || accent, env);
     }
-    : (env.cardBody || drawCard(ctx, mod, palette.chart || accent, env));
+  }
+  if (pass === 'card') return body;
   const st = getState(env, mod);
   const drawer = DRAWERS[mod.type];
-  if (!drawer) return;
+  if (!drawer) return body;
   ctx.save();
   if (!frameless) clipRect(ctx, body.x, body.y, body.w, body.h);
   const originalFillText = ctx.fillText;
@@ -3449,6 +3461,7 @@ export function drawVisualModule(ctx, mod, accent, env) {
   }
   ctx.fillText = originalFillText;
   ctx.restore();
+  return body;
 }
 
 export function resetModuleState(states, id) {

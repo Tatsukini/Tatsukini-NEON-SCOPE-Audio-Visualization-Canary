@@ -409,10 +409,23 @@
                 <span class="color-well-action">色盘</span>
               </button>
               <div class="field-row">
-                <label class="field-label">不透明度 <output id="opacityOut">100%</output></label>
-                <input id="opacity" type="range" min="20" max="100" value="100" />
+                <label class="field-label">窗口透明度 <output id="bgOpacityOut">100%</output></label>
+                <input id="bgOpacity" type="range" min="0" max="100" value="100" />
+              </div>
+              <div class="field-row">
+                <label class="field-label">图表透明度 <output id="chartOpacityOut">100%</output></label>
+                <input id="chartOpacity" type="range" min="0" max="100" value="100" />
+              </div>
+              <div class="field-row">
+                <label class="field-label">全局透明度 <output id="opacityOut">100%</output></label>
+                <input id="opacity" type="range" min="0" max="100" value="100" />
+              </div>
+              <div class="field-row">
+                <label class="field-label">旋转 <output id="rotationOut">0°</output></label>
+                <input id="rotation" type="range" min="-180" max="180" step="1" value="0" />
               </div>
               <label class="check-row"><input type="checkbox" id="moduleVisible" checked /><span>在画面中显示此模块</span></label>
+              <p class="section-help">全局透明度为 0 时该模块整帧跳过计算与绘制。</p>
             </div>
 
             <div class="inspector-section module-options-section">
@@ -1489,6 +1502,7 @@
             <option value="subtitle">subtitle</option>
             <option value="mash">mash</option>
             <option value="batch">动作组 / call</option>
+            <option value="modfx">模块动作</option>
           </select>
         </label>
         <label class="action-builder-field action-builder-wide">

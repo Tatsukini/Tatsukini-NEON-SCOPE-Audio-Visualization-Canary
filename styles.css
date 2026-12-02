@@ -1921,6 +1921,7 @@ body[data-ui-mode="dark"][data-ui-theme="catbot"] .timeline-panel.timeline-float
 .tl-bar.mash { background: rgba(206, 146, 255, .23); border-color: rgba(206,146,255,.45); }
 .tl-bar.color { background: rgba(255, 178, 94, .22); border-color: rgba(255,178,94,.42); }
 .tl-bar.effect { background: rgba(128, 255, 190, .18); border-color: rgba(128,255,190,.38); }
+.tl-bar.modfx { background: rgba(255, 120, 210, .20); border-color: rgba(255,120,210,.42); }
 .tl-bar.bpm { background: rgba(255,255,255,.11); border-color: rgba(255,255,255,.24); }
 .tl-bar.selected { border-color: #fff; box-shadow: 0 0 0 1px rgba(255,255,255,.4), 0 0 12px rgba(var(--accent-rgb), .35); z-index: 3; }
 .tl-bar .tl-resize {

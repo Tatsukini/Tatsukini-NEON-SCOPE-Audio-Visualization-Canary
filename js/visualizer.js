@@ -24,6 +24,7 @@ export class Visualizer {
     this.callbacks = callbacks;
     this.states = new Map();
     this.moduleLayers = new Map();
+    this.nodeLayers = new Map();
     this.moduleKeys = new Map();
     this.layerFrame = 0;
     this.background = new BackgroundRenderer();
@@ -629,11 +630,14 @@ export class Visualizer {
     const computeArchitecture = s.computeArchitecture || 'deferred';
     const layered = !this.exportMode && renderArchitecture !== 'direct' && computeArchitecture !== 'main';
     this.layerFrame++;
+    const runtime = this._runtimeOverrides(frame.time);
     for (const mod of sorted) {
       try {
+        const r = this._runtimeModule(mod, runtime);
+        // 全局透明度为 0 的模块整帧跳过：不算、不画。
+        if (!(r.opacity > 0.002)) continue;
         const accent = this._moduleAccent(mod);
-        if (layered) this._drawModuleLayered(ctx, mod, accent, frame, palette, renderArchitecture, computeArchitecture);
-        else this._drawModuleSafe(ctx, mod, accent, frame, palette);
+        this._drawModuleNode(ctx, mod, accent, frame, palette, r, layered, renderArchitecture, computeArchitecture);
       } catch (err) {
         this._reportModuleError(mod, err);
       }
@@ -977,6 +981,8 @@ export class Visualizer {
         ctx.restore();
       } else if (cue.type === 'batch') {
         // Action groups are expanded by the editor; the call marker itself is silent.
+      } else if (cue.type === 'modfx') {
+        // 模块动作直接作用在模块渲染上（见 _runtimeOverrides），不产生叠加层。
       } else {
         const text = p.text || cue.value || 'NEON//SCOPE';
         const size = clamp(Number(auto('size', p.size ?? 26)) || 26, 8, 200) * (h / 1080);
@@ -1118,7 +1124,8 @@ export class Visualizer {
 
   _moduleCacheKey(mod, color, palette) {
     return [
-      mod.type, mod.x, mod.y, mod.w, mod.h, mod.title || '', mod.color || '', mod.colorAlpha ?? 1, mod.opacity ?? 1,
+      mod.type, mod.x, mod.y, mod.w, mod.h, mod.title || '', mod.color || '', mod.colorAlpha ?? 1,
+      mod.opacity ?? 1, mod.bgOpacity ?? 1, mod.chartOpacity ?? 1, mod.rotation ?? 0,
       palette.bg, palette.window, palette.text, palette.chart,
     ].join('|');
   }
@@ -1169,9 +1176,9 @@ export class Visualizer {
     console.error('[NEON//SCOPE] Module render failure:', mod.type, err);
   }
 
-  _drawModuleSafe(ctx, mod, color, frame, palette, cardBody = null) {
+  _drawModuleSafe(ctx, mod, color, frame, palette, cardBody = null, extra = null) {
     try {
-      drawVisualModule(ctx, mod, color, {
+      return drawVisualModule(ctx, mod, color, {
         frame,
         settings: this.state.settings,
         states: this.states,
@@ -1186,9 +1193,149 @@ export class Visualizer {
         palette,
         cardBody,
         invalidate: () => this.invalidateModule(mod.id),
+        ...(extra || {}),
       });
     } catch (err) {
       this._reportModuleError(mod, err);
+      return null;
+    }
+  }
+
+  /**
+   * 汇总「模块动作」动画在 time 时刻的参数覆盖值。未定义的属性保持 NaN，
+   * 由 _runtimeModule 回落到模块自身的静态值。
+   */
+  _runtimeOverrides(time) {
+    const cues = this.state.animationCues;
+    if (!Array.isArray(cues) || !cues.length) return null;
+    let map = null;
+    for (const cue of cues) {
+      if (cue.type !== 'modfx') continue;
+      const target = cue.params?.target;
+      if (!target) continue;
+      const duration = Number(cue.duration) || 0;
+      const rel = Number(time) - Number(cue.time);
+      if (!Number.isFinite(rel) || rel < -0.0001) continue;
+      if (duration > 0 && rel > duration + 0.0001) continue;
+      const p = cue.params || {};
+      const num = (key) => (Number.isFinite(Number(p[key])) ? Number(p[key]) : NaN);
+      const at = (prop) => automationValueAt(cue.keys?.[prop], Math.max(0, rel), num(prop));
+      if (!map) map = new Map();
+      map.set(target, {
+        x: at('x'),
+        y: at('y'),
+        rotation: at('rotation'),
+        opacity: at('opacity'),
+        bgOpacity: at('bgOpacity'),
+        chartOpacity: at('chartOpacity'),
+      });
+    }
+    return map;
+  }
+
+  _runtimeModule(mod, overrides) {
+    const r = {
+      x: Number(mod.x) || 0,
+      y: Number(mod.y) || 0,
+      rotation: Number(mod.rotation) || 0,
+      opacity: clamp(Number(mod.opacity ?? 1), 0, 1),
+      bgOpacity: clamp(Number(mod.bgOpacity ?? 1), 0, 1),
+      chartOpacity: clamp(Number(mod.chartOpacity ?? 1), 0, 1),
+    };
+    const ov = overrides?.get(mod.id);
+    if (ov) {
+      for (const key of Object.keys(ov)) {
+        if (Number.isFinite(ov[key])) r[key] = ov[key];
+      }
+    }
+    return r;
+  }
+
+  _nodeLayer(key, w, h) {
+    let canvas = this.nodeLayers.get(key);
+    if (!canvas) {
+      canvas = document.createElement('canvas');
+      this.nodeLayers.set(key, canvas);
+    }
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    return canvas;
+  }
+
+  _compositeNodeLayer(ctx, layer, base, alpha, rotation, size) {
+    ctx.save();
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+    if (Math.abs(rotation) > 0.001) {
+      ctx.translate(base.x + base.w / 2, base.y + base.h / 2);
+      ctx.rotate((rotation * Math.PI) / 180);
+      ctx.drawImage(layer, -size / 2, -size / 2, size, size);
+    } else {
+      ctx.drawImage(layer, base.x, base.y, base.w, base.h);
+    }
+    ctx.restore();
+  }
+
+  _drawModuleNode(ctx, mod, color, frame, palette, r, layered, renderArchitecture, computeArchitecture) {
+    const gOp = clamp(r.opacity, 0, 1);
+    const bgA = clamp(r.bgOpacity, 0, 1) * gOp;
+    const chA = clamp(r.chartOpacity, 0, 1) * gOp;
+    const rotation = Number(r.rotation) || 0;
+    const rotated = Math.abs(rotation) > 0.001;
+    const bx = Math.round(r.x);
+    const by = Math.round(r.y);
+    const moved = bx !== Math.round(mod.x) || by !== Math.round(mod.y);
+    const base = moved ? { ...mod, x: bx, y: by } : mod;
+
+    if (!rotated && bgA >= 0.999 && chA >= 0.999) {
+      if (layered) this._drawModuleLayered(ctx, base, color, frame, palette, renderArchitecture, computeArchitecture);
+      else this._drawModuleSafe(ctx, base, color, frame, palette);
+      return;
+    }
+
+    const w = Math.max(1, Math.round(mod.w));
+    const h = Math.max(1, Math.round(mod.h));
+    const size = rotated ? Math.ceil(Math.hypot(w, h)) : 0;
+    const layerW = rotated ? size : w;
+    const layerH = rotated ? size : h;
+    const ox = rotated ? Math.round((size - w) / 2) : 0;
+    const oy = rotated ? Math.round((size - h) / 2) : 0;
+
+    let body = null;
+    const opaqueCard = base.bgOpacity === 1 ? base : { ...base, bgOpacity: 1 };
+    if (bgA >= 0.999 && !rotated) {
+      body = this._drawModuleSafe(ctx, opaqueCard, color, frame, palette, null, { pass: 'card' });
+    } else if (bgA > 0.002) {
+      // 卡片先画进独立图层（自身按完全不透明绘制），再由合成阶段套用
+      // 「窗口透明度 × 全局透明度」。
+      const layer = this._nodeLayer(`${mod.id}:card`, layerW, layerH);
+      const lctx = layer.getContext('2d');
+      lctx.setTransform(1, 0, 0, 1, 0, 0);
+      lctx.clearRect(0, 0, layerW, layerH);
+      lctx.save();
+      lctx.translate(ox - bx, oy - by);
+      body = this._drawModuleSafe(lctx, opaqueCard, color, frame, palette, null, { pass: 'card' });
+      lctx.restore();
+      this._compositeNodeLayer(ctx, layer, base, bgA, rotation, size);
+    } else {
+      body = this._drawModuleSafe(ctx, { ...base, bgOpacity: 0 }, color, frame, palette, null, { pass: 'card' });
+    }
+
+    if (chA > 0.002) {
+      if (!rotated && chA >= 0.999) {
+        this._drawModuleSafe(ctx, base, color, frame, palette, body, { pass: 'content' });
+      } else {
+        const layer = this._nodeLayer(`${mod.id}:chart`, layerW, layerH);
+        const lctx = layer.getContext('2d');
+        lctx.setTransform(1, 0, 0, 1, 0, 0);
+        lctx.clearRect(0, 0, layerW, layerH);
+        lctx.save();
+        lctx.translate(ox - bx, oy - by);
+        this._drawModuleSafe(lctx, base, color, frame, palette, body, { pass: 'content' });
+        lctx.restore();
+        this._compositeNodeLayer(ctx, layer, base, chA, rotation, size);
+      }
     }
   }
 

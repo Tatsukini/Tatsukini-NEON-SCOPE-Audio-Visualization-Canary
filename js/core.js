@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Tatsukini
 export const APP_VERSION = '0.1.4';
 export const APP_CHANNEL = 'Alpha_Canary';
-export const APP_BUILD = '1117_5';
+export const APP_BUILD = '1202_3';
 export const APP_CHANNEL_KIND = 'canary';
 export const APP_VERSION_TAG = `V${APP_VERSION}_${APP_CHANNEL}_${APP_BUILD}`;
 export const APP_RELEASE_REPO = 'Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary';
@@ -338,6 +338,14 @@ export const AUTOMATION_PROPERTIES = {
   batch: {
     opacity: { label: '不透明度', min: 0, max: 1, step: 0.01, kind: 'number' },
   },
+  modfx: {
+    opacity: { label: '全局透明度', min: 0, max: 1, step: 0.01, kind: 'number' },
+    bgOpacity: { label: '窗口透明度', min: 0, max: 1, step: 0.01, kind: 'number' },
+    chartOpacity: { label: '图表透明度', min: 0, max: 1, step: 0.01, kind: 'number' },
+    x: { label: 'X 坐标', min: 0, max: 1920, step: 1, kind: 'number' },
+    y: { label: 'Y 坐标', min: 0, max: 1080, step: 1, kind: 'number' },
+    rotation: { label: '旋转（度）', min: -180, max: 180, step: 1, kind: 'number' },
+  },
 };
 
 export function automationValueAt(keys, relativeTime, fallback, kind = 'number') {
@@ -477,6 +485,9 @@ export function createModule(type, overrides = {}) {
     w: def.w, h: def.h,
     color: null,
     opacity: 1,
+    bgOpacity: 1,
+    chartOpacity: 1,
+    rotation: 0,
     hidden: false,
     title: null,
     ...overrides,
