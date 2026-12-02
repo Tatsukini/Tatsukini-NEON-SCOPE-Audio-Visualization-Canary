@@ -183,9 +183,17 @@ export class HdrTap {
     // WebGL2 里从 RGBA16F 读 HALF_FLOAT 在很多驱动上直接返回全 0（实测就是这里出的黑屏），
     // 必须读 FLOAT 再自己压成半浮点。
     gl.readPixels(0, 0, this.width, this.height, gl.RGBA, gl.FLOAT, this.floatPixels);
-    const src = this.floatPixels;
+    // 逐像素调用函数太慢（720p 一帧 370 万次），这里用整型视图做位运算批处理。
+    const src32 = this._src32 || (this._src32 = new Uint32Array(this.floatPixels.buffer));
     const dst = this.pixels;
-    for (let i = 0; i < src.length; i += 1) dst[i] = floatToHalf(src[i]);
+    const n = src32.length;
+    for (let i = 0; i < n; i += 1) {
+      const bits = src32[i];
+      const sign = (bits >>> 16) & 0x8000;
+      const exp = ((bits >>> 23) & 0xff) - 112;
+      const mant = bits & 0x7fffff;
+      dst[i] = exp <= 0 ? sign : exp >= 31 ? (sign | 0x7c00) : (sign | (exp << 10) | (mant >>> 13));
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return this.pixels;
   }
