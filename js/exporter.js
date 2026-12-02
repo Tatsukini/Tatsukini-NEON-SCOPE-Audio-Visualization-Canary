@@ -354,14 +354,12 @@ export class VideoExporter {
     } catch (err) {
       this.engine.stop();
       this.visualizer.setExportMode(false);
-      tap.destroy();
       this.active = false;
       throw err;
     }
 
     this.engine.stop();
     this.visualizer.setExportMode(false);
-    tap.destroy();
     if (this.cancelled) {
       this.active = false;
       return { cancelled: true };
