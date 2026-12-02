@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Tatsukini
+﻿// Copyright (C) 2026 Tatsukini
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
@@ -272,6 +272,151 @@ internal sealed class ServerHost : IAsyncDisposable
         app.MapPost("/api/net-proxy", (Delegate)HandleNetProxyAsync)
             .DisableAntiforgery();
 
+        // ── HDR10 导出：开会话 → 分块灌帧 → 收尾（浏览器不支持流式 fetch 请求体）──
+        app.MapPost("/api/hdr-audio", async (HttpRequest request) =>
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(_tempRoot, "hdr-audio"));
+                var id = "a" + Guid.NewGuid().ToString("N")[..10];
+                var target = Path.Combine(_tempRoot, "hdr-audio", id + ".bin");
+                await using (var stream = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    await request.Body.CopyToAsync(stream);
+                }
+                HdrAudioFiles[id] = new FileInfo(target).Length;
+                return Results.Json(new { id, bytes = new FileInfo(target).Length });
+            }
+            catch (Exception ex)
+            {
+                return Results.Json(new { error = ex.Message }, statusCode: 500);
+            }
+        }).DisableAntiforgery();
+
+        app.MapPost("/api/hdr-start", (HttpRequest request) =>
+        {
+            try
+            {
+                var width = ClampInt(request.Headers["X-HDR-Width"].FirstOrDefault(), 1920, 2, 7680);
+                var height = ClampInt(request.Headers["X-HDR-Height"].FirstOrDefault(), 1080, 2, 4320);
+                var fps = ClampInt(request.Headers["X-HDR-Fps"].FirstOrDefault(), 60, 1, 240);
+                var crf = ClampInt(request.Headers["X-HDR-Crf"].FirstOrDefault(), 18, 0, 51);
+                var present = ClampInt(request.Headers["X-HDR-Master-Nits"].FirstOrDefault(), 1000, 100, 4000);
+                var maxCll = ClampInt(request.Headers["X-HDR-Max-Cll"].FirstOrDefault(), 1000, 100, 4000);
+                var maxFall = ClampInt(request.Headers["X-HDR-Max-Fall"].FirstOrDefault(), 400, 50, 4000);
+                var baseName = SanitizeFileName(request.Headers["X-Output-Name"].FirstOrDefault()) ?? "neon-scope-hdr";
+                var jobDir = Path.Combine(_tempRoot, "hdr-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(jobDir);
+                var output = Path.Combine(jobDir, baseName + ".mkv");
+                var masterDisplay = $"G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L({present},1)";
+                var args = new List<string>
+                {
+                    "-y", "-f", "rawvideo", "-pix_fmt", "rgba64le",
+                    "-s", $"{width}x{height}", "-framerate", fps.ToString(), "-i", "pipe:0",
+                    "-an", "-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv",
+                    "-c:v", "libx265", "-preset", "medium", "-crf", crf.ToString(),
+                    "-x265-params",
+                    $"hdr10=1:hdr10-opt=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display={masterDisplay}:max-cll={maxCll},{maxFall}",
+                    "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
+                    output,
+                };
+                var psi = new ProcessStartInfo
+                {
+                    FileName = FfmpegPath,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = false,
+                    RedirectStandardError = true,
+                };
+                foreach (var a in args) psi.ArgumentList.Add(a);
+                var proc = new Process { StartInfo = psi };
+                var err = new System.Text.StringBuilder();
+                proc.ErrorDataReceived += (_, e) =>
+                {
+                    if (e.Data == null) return;
+                    lock (err) { err.AppendLine(e.Data); if (err.Length > 12000) err.Remove(0, 6000); }
+                };
+                proc.Start();
+                proc.BeginErrorReadLine();
+                var id = "h" + Guid.NewGuid().ToString("N")[..10];
+                HdrJobs[id] = new HdrJob(proc, jobDir, output, baseName, width, height, fps, err);
+                return Results.Json(new { id });
+            }
+            catch (Exception ex)
+            {
+                AppPaths.Log("HDR start failed: " + ex.Message);
+                return Results.Json(new { error = ex.Message }, statusCode: 500);
+            }
+        }).DisableAntiforgery();
+
+        app.MapPost("/api/hdr-chunk", async (HttpContext context) =>
+        {
+            var id = context.Request.Query["id"].ToString();
+            if (string.IsNullOrEmpty(id) || !HdrJobs.TryGetValue(id, out var job))
+                return Results.Json(new { error = "HDR 会话不存在或已超时" }, statusCode: 404);
+            try
+            {
+                await context.Request.Body.CopyToAsync(job.Process.StandardInput.BaseStream, context.RequestAborted);
+                await job.Process.StandardInput.BaseStream.FlushAsync(context.RequestAborted);
+                return Results.Json(new { ok = true });
+            }
+            catch (Exception ex)
+            {
+                return Results.Json(new { error = "写入帧失败：" + ex.Message }, statusCode: 500);
+            }
+        }).DisableAntiforgery();
+
+        app.MapPost("/api/hdr-finish", async (HttpContext context) =>
+        {
+            var id = context.Request.Query["id"].ToString();
+            if (string.IsNullOrEmpty(id) || !HdrJobs.TryRemove(id, out var job))
+                return Results.Json(new { error = "HDR 会话不存在或已超时" }, statusCode: 404);
+            try
+            {
+                try { job.Process.StandardInput.BaseStream.Close(); } catch { }
+                await job.Process.WaitForExitAsync();
+                if (job.Process.ExitCode != 0 || !File.Exists(job.Output))
+                {
+                    var text = job.Errors.ToString();
+                    TryDeleteDirectory(job.Dir);
+                    return Results.Json(new { error = "HDR10 编码失败：" + text[^Math.Min(800, text.Length)..] }, statusCode: 500);
+                }
+                var finalPath = job.Output;
+                var audioId = context.Request.Headers["X-HDR-Audio-Id"].FirstOrDefault();
+                if (!string.IsNullOrEmpty(audioId) && HdrAudioFiles.ContainsKey(audioId))
+                {
+                    var audioPath = Path.Combine(_tempRoot, "hdr-audio", audioId + ".bin");
+                    if (File.Exists(audioPath))
+                    {
+                        var muxed = Path.Combine(job.Dir, "muxed.mkv");
+                        var muxArgs = new[] { "-y", "-i", job.Output, "-i", audioPath, "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-shortest", muxed };
+                        var (muxCode, _) = await RunFfmpegAsync(muxArgs, job.Dir);
+                        if (muxCode == 0 && File.Exists(muxed)) { finalPath = muxed; try { File.Delete(audioPath); } catch { } HdrAudioFiles.TryRemove(audioId, out _); }
+                    }
+                }
+                var info = new FileInfo(finalPath);
+                context.Response.ContentType = "video/x-matroska";
+                context.Response.ContentLength = info.Length;
+                context.Response.Headers["Content-Disposition"] =
+                    $"attachment; filename=\"{SafeAscii(job.BaseName)}.mkv\"; filename*=UTF-8''{Uri.EscapeDataString(job.BaseName + ".mkv")}";
+                context.Response.Headers.CacheControl = "no-store";
+                await using (var read = info.OpenRead())
+                {
+                    await read.CopyToAsync(context.Response.Body, context.RequestAborted);
+                }
+                return Results.Empty;
+            }
+            catch (Exception ex)
+            {
+                AppPaths.Log("HDR finish failed: " + ex.Message);
+                return Results.Json(new { error = ex.Message }, statusCode: 500);
+            }
+            finally
+            {
+                TryDeleteDirectory(job.Dir);
+            }
+        }).DisableAntiforgery();
         app.MapPost("/api/convert", (Delegate)HandleConvertAsync)
             .DisableAntiforgery();
 
@@ -387,6 +532,14 @@ internal sealed class ServerHost : IAsyncDisposable
     }
 
     private static readonly HashSet<string> ArchiveExtensions = new(StringComparer.OrdinalIgnoreCase) { ".neon" };
+    private sealed record HdrJob(Process Process, string Dir, string Output, string BaseName, int Width, int Height, int Fps, System.Text.StringBuilder Errors);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, HdrJob> HdrJobs = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> HdrAudioFiles = new();
+
+    private static int ClampInt(string? raw, int fallback, int min, int max)
+    {
+        return int.TryParse(raw, out var value) ? Math.Clamp(value, min, max) : fallback;
+    }
     private static string AutosavePath => Path.Combine(AppPaths.Root, "Autosave", "autosave.NEON");
 
     /// <summary>
