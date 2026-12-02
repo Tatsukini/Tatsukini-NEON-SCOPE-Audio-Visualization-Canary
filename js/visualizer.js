@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Tatsukini
+﻿// Copyright (C) 2026 Tatsukini
 import { STAGE_W, STAGE_H, clamp, formatTC, formatShortTime, mixHex, withAlpha, automationValueAt, resolveThemeColors, hexAlpha, isHexColor, MODULE_DEFS } from './core.js';
 import { BackgroundRenderer } from './background.js';
 import { drawVisualModule } from './modules.js';
@@ -103,6 +103,9 @@ export class Visualizer {
   }
 
   _applyPreviewResolution() {
+    // 导出期间画布尺寸由 setExportMode 决定，这里绝不能把它改回预览尺寸，
+    // 否则 HDR 抓帧会拿到一张被放大的模糊图。
+    if (this.exportMode) return;
     const rect = this.stage.getBoundingClientRect();
     const dpr = Math.min(1.5, window.devicePixelRatio || 1);
     const width = clamp(Math.round(rect.width * dpr), 640, 1920);

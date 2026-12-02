@@ -290,6 +290,13 @@ export class VideoExporter {
 
     this.visualizer.setExportMode(true, width, height, fps, fps);
     await nextFrame();
+    // 保险：确保画布真的在导出分辨率上，不然抓帧会被放大糊掉。
+    const canvas = this.visualizer.canvas;
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+      this._log('[hdr] canvas size forced to ' + canvas.width + 'x' + canvas.height);
+    }
     await this.engine.resume();
     this.engine.setLoop(false);
     this.engine.stop();
