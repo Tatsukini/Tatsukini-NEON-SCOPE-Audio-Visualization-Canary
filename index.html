@@ -884,7 +884,7 @@
               <p>根据显示器尺寸调整整个工作台的可读性。</p>
             </div>
             <div class="setting-block">
-              <div class="setting-block-head"><span>界面风格</span><em>UI THEME</em></div>
+              <div class="setting-block-head"><span data-i18n="settings.block.uiTheme">界面风格</span><em>UI THEME</em></div>
               <div class="theme-cards">
                 <button class="theme-card active" data-ui-theme="neon">
                   <span class="theme-swatch theme-swatch-neon"><i></i><i></i><i></i></span>
@@ -909,7 +909,7 @@
               <p class="section-help">浅色 / 深色会覆盖主题的明暗底色，但保留主题的几何结构和强调色。</p>
             </div>
             <div class="setting-block">
-              <div class="setting-block-head"><span>界面语言</span><em>LANGUAGE</em></div>
+              <div class="setting-block-head"><span data-i18n="settings.block.language">界面语言</span><em>LANGUAGE</em></div>
               <label class="module-option-field"><span data-i18n="settings.language">界面语言</span>
                 <select id="languageSelect">
                   <option value="zh-CN">简体中文</option>
@@ -923,7 +923,7 @@
               <p class="section-help" data-i18n="settings.languageHint">切换后立即生效，会记在本机设置里。</p>
             </div>
             <div class="setting-block">
-              <div class="setting-block-head"><span>界面缩放</span><em>UI SCALE</em></div>
+              <div class="setting-block-head"><span data-i18n="settings.block.uiScale">界面缩放</span><em>UI SCALE</em></div>
               <div class="field-row">
                 <label class="field-label">缩放比例 <output id="uiScaleOut">100%</output></label>
                 <input id="uiScale" type="range" min="70" max="150" step="5" value="100" />
@@ -938,7 +938,7 @@
               <p class="section-help">设置窗口会同步应用这个缩放。若设置窗口显示过大，调低比例即可。</p>
             </div>
             <div class="setting-block">
-              <div class="setting-block-head"><span>布局预设</span><em>LAYOUT</em></div>
+              <div class="setting-block-head"><span data-i18n="settings.block.layout">布局预设</span><em>LAYOUT</em></div>
               <div class="preset-row">
                 <button class="preset-btn active" data-preset="studio"><i class="preset-dot"></i>STUDIO</button>
                 <button class="preset-btn" data-preset="scope"><i class="preset-dot"></i>SCOPE</button>
@@ -947,13 +947,13 @@
               <button class="mini-action wide-action" id="resetLayoutBtn">恢复默认布局</button>
             </div>
             <div class="setting-block">
-              <div class="setting-block-head"><span>界面显示</span><em>DISPLAY</em></div>
+              <div class="setting-block-head"><span data-i18n="settings.block.display">界面显示</span><em>DISPLAY</em></div>
               <label class="check-row"><input type="checkbox" id="watermarkToggle" checked /><span>显示舞台水印 / 时间码</span></label>
               <label class="check-row"><input type="checkbox" id="scanlineToggle" checked /><span>叠加扫描线与暗角</span></label>
               <label class="check-row"><input type="checkbox" id="autoSave" checked /><span>自动保存布局与设置</span></label>
             </div>
             <div class="setting-block">
-              <div class="setting-block-head"><span>界面音效</span><em>SOUND FX</em></div>
+              <div class="setting-block-head"><span data-i18n="settings.block.sfx">界面音效</span><em>SOUND FX</em></div>
               <label class="check-row"><input type="checkbox" id="sfxToggle" checked /><span>启用点击、提示与存档音效</span></label>
               <div class="field-row">
                 <label class="field-label">音效音量 <output id="sfxVolumeOut">55%</output></label>
@@ -973,7 +973,7 @@
               <p>为图片背景加入电影感动效，并控制导出视频的渐入、渐出和节拍闪光。</p>
             </div>
             <div class="setting-block">
-              <div class="setting-block-head"><span>预览帧率</span><em>PREVIEW PERFORMANCE</em></div>
+              <div class="setting-block-head"><span data-i18n="settings.block.previewFps">预览帧率</span><em>PREVIEW PERFORMANCE</em></div>
               <label class="module-option-field"><span>目标帧率</span>
                 <select id="previewFps">
                   <option value="10">10 FPS</option>
@@ -997,7 +997,7 @@
               <p class="section-help">性能分析模式会在每个模块左上角显示耗时，右下角显示模块总耗时与帧耗时；关掉即恢复正常绘制。导出时不会画这些角标。</p>
             </div>
             <div class="setting-block">
-              <div class="setting-block-head"><span>背景图片动效</span><em>IMAGE MOTION</em></div>
+              <div class="setting-block-head"><span data-i18n="settings.block.bgMotion">背景图片动效</span><em>IMAGE MOTION</em></div>
               <label class="module-option-field"><span>动效类型</span>
                 <select id="bgMotion">
                   <option value="static">STATIC · 静止</option>
@@ -1028,7 +1028,7 @@
               <p class="section-help">图片动效实时作用于预览和导出；没有图片时不会影响等离子背景。</p>
             </div>
             <div class="setting-block">
-              <div class="setting-block-head"><span>导出动效</span><em>EXPORT FX</em></div>
+              <div class="setting-block-head"><span data-i18n="settings.block.exportFx">导出动效</span><em>EXPORT FX</em></div>
               <div class="field-row">
                 <label class="field-label">片头渐入 <output id="exportFadeInOut">0.0s</output></label>
                 <input id="exportFadeIn" type="range" min="0" max="3" step="0.1" value="0" />
@@ -1074,7 +1074,7 @@
             </label>
             <p class="section-help">基础信息等静态模块缓存；声谱图、钢琴卷帘、克拉尼等慢模块分帧更新；电平、频谱、示波器等快模块保持逐帧。</p>
             <div class="setting-block">
-              <div class="setting-block-head"><span>资源配额</span><em>SAFE BUDGETS</em></div>
+              <div class="setting-block-head"><span data-i18n="settings.block.budget">资源配额</span><em>SAFE BUDGETS</em></div>
               <div class="field-row">
                 <label class="field-label">CPU 配额 <output id="cpuBudgetOut">100%</output></label>
                 <input id="cpuBudget" type="range" min="25" max="100" step="5" value="100" />
@@ -1175,7 +1175,7 @@
               <p>把整个工程保存为单个 .NEON（ZIP 压缩包）；包含工程动画、音频、MIDI 与背景素材。</p>
             </div>
             <div class="setting-block">
-              <div class="setting-block-head"><span>工程存档</span><em>PROJECT</em></div>
+              <div class="setting-block-head"><span data-i18n="settings.block.project">工程存档</span><em>PROJECT</em></div>
               <div class="archive-actions">
                 <button class="btn primary" id="archiveSaveBtn">保存存档</button>
                 <button class="btn ghost" id="archiveExportBtn">另存为…</button>
@@ -1189,7 +1189,7 @@
               <p class="section-help">快捷键 Ctrl+S 保存。.NEON 是 ZIP 工程包，包含 project.json、动画、音频、MIDI 源文件、背景与封面；关闭软件后可完整恢复。</p>
             </div>
             <div class="setting-block">
-              <div class="setting-block-head"><span>舞台排版存档</span><em>LAYOUT SLOTS</em></div>
+              <div class="setting-block-head"><span data-i18n="settings.block.layoutSlots">舞台排版存档</span><em>LAYOUT SLOTS</em></div>
               <label class="module-option-field"><span>快速存档位</span>
                 <select id="layoutSlotSelect">
                   <option value="1">SLOT 1</option>
@@ -1209,7 +1209,7 @@
               <p class="section-help" id="layoutSlotInfo">5 个排版槽独立于工程存档，只记录模块布局、尺寸、颜色与参数。</p>
             </div>
             <div class="setting-block">
-              <div class="setting-block-head"><span>默认路径</span><em>STORAGE PATHS</em></div>
+              <div class="setting-block-head"><span data-i18n="settings.block.paths">默认路径</span><em>STORAGE PATHS</em></div>
               <div class="path-field">
                 <label class="field-label" for="savePathInput">默认存档路径</label>
                 <div class="path-row">
@@ -1230,7 +1230,7 @@
               <p class="section-help">留空则使用系统默认位置。「查看文件」会在资源管理器中打开当前路径；浏览按钮会打开原生文件夹选择器；视频导出会保存到导出路径。</p>
             </div>
             <div class="setting-block">
-              <div class="setting-block-head"><span>自动存档</span><em>AUTOSAVE</em></div>
+              <div class="setting-block-head"><span data-i18n="settings.block.autosave">自动存档</span><em>AUTOSAVE</em></div>
               <label class="module-option-field"><span>存档间隔（秒）</span>
                 <input id="autoSaveIntervalInput" type="number" min="10" max="86400" step="10" value="360" />
               </label>
@@ -1238,7 +1238,7 @@
               <p class="section-help">自动存档会完整打包当前工程（动画、音频、MIDI、排版与背景），默认每 360 秒一次。连续 5 次检测到没有改动时会暂停，直到下一次改动出现。</p>
             </div>
             <div class="setting-block">
-              <div class="setting-block-head"><span>恢复</span><em>RECOVERY</em></div>
+              <div class="setting-block-head"><span data-i18n="settings.block.recovery">恢复</span><em>RECOVERY</em></div>
               <p class="section-help">默认情况下，彻底关闭应用后再次开启会从干净的默认工程开始，不恢复关闭时的状态。如需继续上次的工程，请勾选上方「启动时自动开启上一次关闭时留下的自动存档」。</p>
             </div>
           </section>
@@ -1249,7 +1249,7 @@
               <p>NEON//SCOPE · realtime audio visualization workstation.</p>
             </div>
             <div class="setting-block app-update-block">
-              <div class="setting-block-head"><span>软件信息</span><em>SOFTWARE</em></div>
+              <div class="setting-block-head"><span data-i18n="settings.block.software">软件信息</span><em>SOFTWARE</em></div>
               <div class="app-info-grid">
                 <div class="app-info-item"><span>版本</span><b id="appVersionText">—</b></div>
                 <div class="app-info-item"><span>构建</span><b id="appBuildText">—</b></div>
