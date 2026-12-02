@@ -522,6 +522,7 @@ class NeonScopeApp {
     this._autoSaveSignature = '';
     this._pluginRuntimes = new Map();
     this._pluginSections = new Map();
+    this._pluginSettingsPanels = new Map();
     this.audio = new AudioEngine();
     this.sfx = new Sfx();
     this._loadPersisted();
@@ -1027,7 +1028,8 @@ class NeonScopeApp {
       chartOpacity: $('#chartOpacity'), chartOpacityOut: $('#chartOpacityOut'),
       rotation: $('#rotation'), rotationOut: $('#rotationOut'),
       layerUpBtn: $('#layerUpBtn'), layerDownBtn: $('#layerDownBtn'), duplicateBtn: $('#duplicateBtn'),
-      moduleAbout: $('#moduleAbout'), pluginInspectorSections: $('#pluginInspectorSections'), previewQuality: $('#previewQuality'), exportPresetLabel: $('#exportPresetLabel'),
+      moduleAbout: $('#moduleAbout'), pluginInspectorSections: $('#pluginInspectorSections'),
+      pluginAddonPanels: $('#pluginAddonPanels'), previewQuality: $('#previewQuality'), exportPresetLabel: $('#exportPresetLabel'),
       openExportBtn: $('#openExportBtn'), autoSave: $('#autoSave'),
       autoSaveIntervalInput: $('#autoSaveIntervalInput'), restoreAutosaveToggle: $('#restoreAutosaveToggle'),
       sfxToggle: $('#sfxToggle'), sfxVolume: $('#sfxVolume'), sfxVolumeOut: $('#sfxVolumeOut'),
@@ -4625,6 +4627,41 @@ class NeonScopeApp {
     this._renderPluginManager();
   }
 
+  /** 渲染插件注入到 设置 → 插件 页里的面板。 */
+  _renderPluginSettingsPanels() {
+    const host = this.dom.pluginAddonPanels;
+    if (!host) return;
+    host.innerHTML = '';
+    if (!this._pluginSettingsPanels.size) return;
+    for (const [pluginId, panels] of this._pluginSettingsPanels) {
+      if (!this._pluginRuntimes.has(pluginId)) continue;
+      for (const panel of panels) {
+        const wrap = document.createElement('div');
+        wrap.className = 'plugin-addon-panel';
+        wrap.dataset.pluginPanel = `${pluginId}:${panel.id}`;
+        const head = document.createElement('div');
+        head.className = 'plugin-addon-panel-head';
+        head.textContent = panel.label;
+        const body = document.createElement('div');
+        body.className = 'plugin-addon-panel-body';
+        wrap.append(head, body);
+        host.appendChild(wrap);
+        try {
+          panel.mount({
+            pluginId,
+            container: body,
+            addons: this._pluginRuntimes.get(pluginId)?.addons || null,
+            toast: (message, tone) => this._toast(String(message), tone || 'info', 3200),
+            refresh: () => this._renderPluginSettingsPanels(),
+          });
+        } catch (err) {
+          body.textContent = `面板渲染失败：${err.message}`;
+          console.warn('[NEON//SCOPE] Plugin settings panel failed:', pluginId, panel.id, err);
+        }
+      }
+    }
+  }
+
   _renderPluginManager() {
     if (!this.dom.pluginList) return;
     if (!this._pluginManagerAvailable()) {
@@ -4844,45 +4881,51 @@ class NeonScopeApp {
   async _installPlugin(kind) {
     const raw = this.dom.pluginSourceInput?.value || '';
     try {
-      this.dom.pluginStatus.textContent = '正在下载并校验插件…';
-      const data = kind === 'github' ? await this._fetchGithubPlugin(raw) : await this._fetchPnpmPlugin(raw);
-      if (!(await this._confirmPluginPermissions(data.manifest))) {
-        this.dom.pluginStatus.textContent = '已取消安装';
-        return;
-      }
-      if (data.manifest.unknownPermissions?.length) {
-        this._toast(`已忽略未知权限：${data.manifest.unknownPermissions.join('、')}`, 'info', 4200);
-      }
-      const records = this._pluginRecords().filter((p) => p.id !== (data.manifest.id || data.manifest.name.toLowerCase()));
-      const record = {
-        id: String(data.manifest.id || data.manifest.name.toLowerCase()),
-        name: data.manifest.name,
-        version: data.version,
-        source: data.source,
-        entry: data.manifest.entry,
-        manifest: data.manifest,
-        code: data.code,
-        enabled: true,
-        installedAt: new Date().toISOString(),
-        lastError: '',
-      };
-      records.push(record);
-      this._savePluginRecords(records);
-      if (this._standaloneSettings) {
-        this._renderPluginManager();
-        this._notifyPluginsChanged();
-        this.dom.pluginStatus.textContent = `已安装 ${record.name}，主窗口正在启用`;
-        this._toast(`插件已安装 · ${record.name}`, 'success', 2800);
-        return;
-      }
-      const loaded = await this._activatePlugin(record);
-      this._renderPluginManager();
-      this.dom.pluginStatus.textContent = loaded ? `已安装并启用 ${record.name}` : `已安装 ${record.name}，但激活失败`;
-      if (loaded) this._toast(`插件已安装 · ${record.name}`, 'success', 2800);
+      await this._installPluginSource(kind, raw);
     } catch (err) {
       this.dom.pluginStatus.textContent = `插件安装失败：${err.message}`;
       this._toast(`插件安装失败：${err.message}`, 'error', 5200);
     }
+  }
+
+  /** 安装入口的公共实现：给 UI 和插件管理器插件共用，返回安装后的记录。 */
+  async _installPluginSource(kind, raw) {
+    this.dom.pluginStatus.textContent = '正在下载并校验插件…';
+    const data = kind === 'github' ? await this._fetchGithubPlugin(raw) : await this._fetchPnpmPlugin(raw);
+    if (!(await this._confirmPluginPermissions(data.manifest))) {
+      this.dom.pluginStatus.textContent = '已取消安装';
+      return null;
+    }
+    if (data.manifest.unknownPermissions?.length) {
+      this._toast(`已忽略未知权限：${data.manifest.unknownPermissions.join('、')}`, 'info', 4200);
+    }
+    const records = this._pluginRecords().filter((p) => p.id !== (data.manifest.id || data.manifest.name.toLowerCase()));
+    const record = {
+      id: String(data.manifest.id || data.manifest.name.toLowerCase()),
+      name: data.manifest.name,
+      version: data.version,
+      source: data.source,
+      entry: data.manifest.entry,
+      manifest: data.manifest,
+      code: data.code,
+      enabled: true,
+      installedAt: new Date().toISOString(),
+      lastError: '',
+    };
+    records.push(record);
+    this._savePluginRecords(records);
+    if (this._standaloneSettings) {
+      this._renderPluginManager();
+      this._notifyPluginsChanged();
+      this.dom.pluginStatus.textContent = `已安装 ${record.name}，主窗口正在启用`;
+      this._toast(`插件已安装 · ${record.name}`, 'success', 2800);
+      return record;
+    }
+    const loaded = await this._activatePlugin(record);
+    this._renderPluginManager();
+    this.dom.pluginStatus.textContent = loaded ? `已安装并启用 ${record.name}` : `已安装 ${record.name}，但激活失败`;
+    if (loaded) this._toast(`插件已安装 · ${record.name}`, 'success', 2800);
+    return record;
   }
 
   async _installLocalPluginFiles(fileList) {
@@ -5140,6 +5183,7 @@ class NeonScopeApp {
       if (typeof module.activate !== 'function') throw new Error('插件必须导出 activate(context)');
       const pending = [];
       const pendingSections = [];
+      const pendingPanels = [];
       const pluginId = record.id;
       const runtime = { deactivate: null, types: [], settingsSchema: [] };
       const emitSettings = (key, value) => {
@@ -5155,7 +5199,71 @@ class NeonScopeApp {
         version: { app: APP_VERSION_TAG, channel: APP_CHANNEL_KIND, api: 2 },
         plugin: { id: pluginId, name: record.name, version: record.version },
         registerModule: (spec) => pending.push(spec),
-        /** 在属性检查器里注入一个插件面板（板块）。 */
+        /** 在设置 → 插件 页里注入一块面板（给插件管理器这类插件用）。 */
+        registerSettingsPanel: (spec) => {
+          if (!spec || typeof spec.mount !== 'function') return;
+          pendingPanels.push({
+            id: String(spec.id || `panel-${pendingPanels.length + 1}`).slice(0, 48),
+            label: String(spec.label || '插件面板').slice(0, 32),
+            mount: spec.mount,
+          });
+        },
+        /** 插件管理能力：给「插件管理器」插件用的特权接口。 */
+        addons: {
+          list: () => this._pluginRecords().map((p) => ({
+            id: p.id, name: p.name, version: p.version,
+            enabled: p.enabled !== false, source: p.source || '',
+            modules: Array.isArray(p._modules) ? p._modules.length : (Number(p.moduleCount) || 0),
+          })),
+          install: async (source, kind = 'github') => {
+            const record = await this._installPluginSource(kind, String(source || ''));
+            return record ? { id: record.id, name: record.name, version: record.version } : null;
+          },
+          remove: async (id) => {
+            const record = this._pluginRecords().find((p) => p.id === id);
+            if (!record) return false;
+            const runtime = this._pluginRuntimes.get(id);
+            if (runtime?.deactivate) { try { await runtime.deactivate(); } catch { /* ignore */ } }
+            this._pluginRuntimes.delete(id);
+            this._pluginSections.delete(id);
+            this._pluginSettingsPanels?.delete(id);
+            this._removePluginModules(record);
+            this._clearPluginScopedData?.(id);
+            this._savePluginRecords(this._pluginRecords().filter((p) => p.id !== id));
+            this._renderPluginManager();
+            this._renderPluginInspectorSections();
+            this._renderLibrary();
+            this._notifyPluginsChanged?.();
+            this._persist();
+            return true;
+          },
+          enable: async (id) => {
+            const record = this._pluginRecords().find((p) => p.id === id);
+            if (!record || record.enabled !== false) return false;
+            const records = this._pluginRecords().map((p) => (p.id === id ? { ...p, enabled: true } : p));
+            this._savePluginRecords(records);
+            await this._activatePlugin(this._pluginRecords().find((p) => p.id === id));
+            this._renderPluginManager();
+            return true;
+          },
+          disable: async (id) => {
+            const record = this._pluginRecords().find((p) => p.id === id);
+            if (!record || record.enabled === false) return false;
+            const runtime = this._pluginRuntimes.get(id);
+            if (runtime?.deactivate) { try { await runtime.deactivate(); } catch { /* ignore */ } }
+            this._pluginRuntimes.delete(id);
+            this._pluginSections.delete(id);
+            this._pluginSettingsPanels?.delete(id);
+            this._removePluginModules(record);
+            const records = this._pluginRecords().map((p) => (p.id === id ? { ...p, enabled: false } : p));
+            this._savePluginRecords(records);
+            this._renderPluginManager();
+            this._renderPluginInspectorSections();
+            this._renderLibrary();
+            this._persist();
+            return true;
+          },
+        },
         registerInspectorSection: (spec) => {
           if (!spec || typeof spec.mount !== 'function') return;
           pendingSections.push({
@@ -5319,10 +5427,15 @@ class NeonScopeApp {
       runtime.deactivate = typeof module.deactivate === 'function' ? module.deactivate : null;
       runtime.types = registered;
       runtime.sections = pendingSections;
+      runtime.panels = pendingPanels;
+      runtime.addons = context.addons;
       this._pluginRuntimes.set(record.id, runtime);
       if (pendingSections.length) this._pluginSections.set(record.id, pendingSections);
       else this._pluginSections.delete(record.id);
+      if (pendingPanels.length) this._pluginSettingsPanels.set(record.id, pendingPanels);
+      else this._pluginSettingsPanels.delete(record.id);
       this._renderPluginInspectorSections();
+      this._renderPluginSettingsPanels();
       record._deactivate = runtime.deactivate;
       record._modules = registered;
       record.moduleCount = registered.length;

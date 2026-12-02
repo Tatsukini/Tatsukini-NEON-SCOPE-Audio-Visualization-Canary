@@ -124,6 +124,10 @@ interface PluginContext {
   registerModule(spec: ModuleSpec): void;
   /** 在属性检查器里注入一个面板（板块），选中模块时显示。 */
   registerInspectorSection(spec: InspectorSectionSpec): void;
+  /** 在 设置 → 插件 页里注入一块面板（给插件管理器这类插件用）。 */
+  registerSettingsPanel(spec: SettingsPanelSpec): void;
+  /** 插件管理能力（安装 / 启用 / 停用 / 卸载 / 列表）。 */
+  addons: AddonsApi;
   log(...args: unknown[]): void;
   toast(message: string, tone?: 'info' | 'success' | 'error'): void;
 
@@ -355,8 +359,37 @@ context.registerInspectorSection({
 - `updateModule(id, patch)` 只放行外观与几何字段：`x` / `y` / `w` / `h` / `opacity` / `bgOpacity` / `chartOpacity` / `rotation` / `color` / `hidden`，越界值会被钳制到舞台范围内，其余字段一律忽略。
 - `mount` 抛错时面板会显示错误文本，不影响其它面板。
 
-### 绘制函数
+### SettingsPanelSpec（设置 → 插件 页面板）
+
 ```js
+context.registerSettingsPanel({
+  id: 'manager',
+  label: '插件管理器',
+  mount(envelope) {
+    // envelope.container 空 <div>
+    // envelope.addons  → 与 context.addons 同一个接口
+    // envelope.toast() / envelope.refresh()
+  },
+});
+```
+
+### AddonsApi（插件管理能力）
+
+```ts
+interface AddonsApi {
+  list(): Array<{ id; name; version; enabled; source; modules }>;
+  install(source: string, kind?: 'github' | 'pnpm'): Promise<{ id; name; version } | null>;
+  remove(id: string): Promise<boolean>;
+  enable(id: string): Promise<boolean>;
+  disable(id: string): Promise<boolean>;
+}
+```
+
+- 这是给「插件管理器」插件用的特权接口：它能让一个插件去安装 / 卸载别的插件，等于把管理权交给了插件本身，**只应交给可信来源**。
+- `install` 走的是和设置页同一个安装流程（含权限确认弹窗）。
+- `disable` / `remove` 会先调用目标的 `deactivate()`，再摘掉它注册的模块、属性检查器面板与设置面板。
+
+### 绘制函数```js
 draw(ctx, mod, body, frame, state, env)
 ```
 

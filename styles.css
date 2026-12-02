@@ -2920,6 +2920,11 @@ body[data-ui-mode="light"] .hw-meter canvas, body[data-ui-theme="catbot"] .hw-me
 .hw-actions { margin-top: 10px; }
 /* ── Plugin manager ─────────────────────────────────── */
 .plugin-list { display: grid; gap: 7px; margin-top: 11px; }
+.plugin-addon-panel { margin: 11px 0 0; border: 1px solid rgba(var(--accent-rgb), .28); border-radius: 6px; background: rgba(var(--accent-rgb), .05); overflow: hidden; }
+.plugin-addon-panel-head { padding: 7px 10px; font: 8px var(--mono); letter-spacing: .12em; color: var(--accent); border-bottom: 1px solid rgba(var(--accent-rgb), .18); }
+.plugin-addon-panel-body { padding: 9px 10px; }
+.plugin-card-addon { border-color: rgba(var(--accent-rgb), .32); }
+.plugin-addon-note { margin: 6px 0 0; font-size: 9px; line-height: 1.6; color: #7e6a77; }
 .plugin-card { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 9px 10px; border: 1px solid rgba(255,255,255,.09); border-radius: 5px; background: rgba(255,255,255,.018); }
 .plugin-card-main { min-width: 0; }
 .plugin-card-name { display: flex; align-items: baseline; gap: 7px; font: 8px var(--mono); color: var(--text); }

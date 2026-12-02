@@ -2,6 +2,20 @@
 
 本文件自 `V0.1.3_1110_alpha_canary` 起维护。
 
+## V0.1.4_Alpha_Canary_1202_16 — 2026-12-02
+
+### 新增
+
+- **插件可在 设置 → 插件 页里注入面板**：`context.registerSettingsPanel({ id, label, mount })`。
+- **插件管理能力 `context.addons`**：`list()` / `install(source, kind)` / `remove(id)` / `enable(id)` / `disable(id)`。
+  - `install` 走与设置页完全相同的安装流程（含权限确认弹窗），`kind` 支持 `github` 与 `pnpm`。
+  - `disable` / `remove` 会先调用目标的 `deactivate()`，再摘掉它注册的模块、属性检查器面板与设置面板。
+  - 这是给「插件管理器」插件用的特权接口，`PLUGIN_SPEC.md` 已补 `SettingsPanelSpec` 与 `AddonsApi` 两节，并写明只应交给可信来源。
+
+### 说明
+
+- 有了这两个能力，「插件管理器」现在真的可以做成插件了。两个管理器仓库（`Tatsukini_N-S_Addon_Manager-R` / `-C`）与管理器插件本体还在下一批。
+
 ## V0.1.4_Alpha_Canary_1202_15 — 2026-12-02
 
 ### 新增
