@@ -1408,6 +1408,8 @@ body[data-ui-mode="light"] .kf-key-list input, body[data-ui-theme="catbot"] .kf-
 .action-builder-fields .action-builder-wide { grid-column: 1 / -1; }
 .action-builder-page { display: contents; }
 .action-builder-page.hidden { display: none; }
+.action-builder-page-group { display: contents; }
+.action-builder-page-group.hidden { display: none; }
 .action-builder-pager {
   grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 4px; padding-top: 2px;
 }

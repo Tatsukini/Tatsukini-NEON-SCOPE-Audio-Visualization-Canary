@@ -896,7 +896,9 @@ export class Visualizer {
         this._drawIntroBand(ctx, w, h, cue, progress, Math.max(0, fade));
       } else if (cue.type === 'effect') {
         const effect = p.effect || 'blur';
-        if (effect === 'blur' || effect === 'motion-blur') {
+        if (effect === 'chroma-shake') {
+          this._drawChromaShake(ctx, w, h, cue, frame, auto, alpha);
+        } else if (effect === 'blur' || effect === 'motion-blur') {
           try {
             const amount = clamp(Number(auto('amount', p.amount ?? 35)) || 35, 1, 100);
             if (!this._fxCanvas) this._fxCanvas = document.createElement('canvas');
@@ -1005,6 +1007,147 @@ export class Visualizer {
       }
     }
     if (activeSubtitles.length) this._drawSubtitles(ctx, w, h, t, activeSubtitles);
+  }
+
+  /**
+   * 色差震动：红 / 青通道分离位移 + 撕裂 + 噪点 + 扫描线 + 边框抖动。
+   * 所有参数都能通过关键帧动画驱动。
+   */
+  _drawChromaShake(ctx, w, h, cue, frame, auto, alpha) {
+    const p = cue.params || {};
+    const num = (prop, fallback, min, max) => clamp(Number(auto(prop, p[prop] ?? fallback)) || 0, min, max);
+    const amount = num('amount', 40, 0, 100);
+    const direction = num('direction', 0, -360, 360);
+    const jitter = num('jitter', 45, 0, 100);
+    const tear = num('tear', 25, 0, 100);
+    const noise = num('noise', 18, 0, 100);
+    const sensitivity = num('sensitivity', 100, 0, 300);
+    const scan = num('scan', 30, 0, 100);
+    const border = num('border', 20, 0, 100);
+    const split = ['rg', 'rb', 'gb'].includes(p.split) ? p.split : 'rg';
+
+    const channels = {
+      rg: ['#ff2020', '#00e0ff'],
+      rb: ['#ff2020', '#2040ff'],
+      gb: ['#20ff80', '#4060ff'],
+    }[split];
+
+    const energy = clamp(Number(frame?.energy) || 0, 0, 2);
+    const beat = clamp(Number(frame?.beatPulse) || 0, 0, 2);
+    const low = clamp(Number(frame?.low) || 0, 0, 2);
+    const drive = 1 + (sensitivity / 100) * (beat * 1.5 + low * 0.8 + energy * 0.45);
+    const shake = (amount * drive) / 100;
+    const rad = (direction * Math.PI) / 180;
+    const jitterPx = (jitter / 100) * shake * 6;
+    const tick = Math.floor(this.animClock * (6 + (jitter / 100) * 26));
+    const rnd = (i) => {
+      const x = Math.sin((tick * 1.7 + i * 31.13) * 12.9898) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    const dx = Math.cos(rad) * shake * 14 + (rnd(1) - 0.5) * jitterPx;
+    const dy = Math.sin(rad) * shake * 14 + (rnd(2) - 0.5) * jitterPx;
+
+    const src = this._fxSourceLayer(w, h, ctx);
+    if (!src) return;
+    const tint = this._fxTintLayer(w, h);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+    for (let i = 0; i < 2; i += 1) {
+      const tctx = tint.getContext('2d');
+      tctx.setTransform(1, 0, 0, 1, 0, 0);
+      tctx.globalCompositeOperation = 'source-over';
+      tctx.clearRect(0, 0, w, h);
+      tctx.drawImage(src, 0, 0, w, h);
+      tctx.globalCompositeOperation = 'multiply';
+      tctx.fillStyle = channels[i];
+      tctx.fillRect(0, 0, w, h);
+      tctx.globalCompositeOperation = 'source-over';
+      const sign = i === 0 ? 1 : -1;
+      ctx.drawImage(tint, sign * dx, sign * dy, w, h);
+    }
+    ctx.restore();
+
+    // 画面撕裂：随机横向切片整块位移。
+    if (tear > 0.5) {
+      const bands = Math.max(1, Math.round((tear / 100) * 7));
+      ctx.save();
+      ctx.globalAlpha = clamp(alpha, 0, 1);
+      for (let i = 0; i < bands; i += 1) {
+        const bh = Math.max(3, Math.round(rnd(10 + i) * h * 0.11) + 3);
+        const by = Math.floor(rnd(20 + i) * (h - bh));
+        const shift = (rnd(30 + i) - 0.5) * (tear / 100) * 140;
+        ctx.drawImage(src, 0, by, w, bh, shift, by, w, bh);
+      }
+      ctx.restore();
+    }
+
+    // 像素块噪点。
+    if (noise > 0.5) {
+      const count = Math.round((noise / 100) * 90);
+      ctx.save();
+      ctx.globalAlpha = clamp(alpha, 0, 1);
+      for (let i = 0; i < count; i += 1) {
+        const bw = 2 + rnd(100 + i) * 26;
+        const bh2 = 1 + rnd(200 + i) * 7;
+        const bx = rnd(300 + i) * w;
+        const by2 = rnd(400 + i) * h;
+        ctx.fillStyle = rnd(500 + i) > 0.5
+          ? `rgba(255,255,255,${0.05 + rnd(600 + i) * 0.2})`
+          : `rgba(0,0,0,${0.05 + rnd(700 + i) * 0.22})`;
+        ctx.fillRect(bx, by2, bw, bh2);
+      }
+      ctx.restore();
+    }
+
+    // 扫描线。
+    if (scan > 0.5) {
+      ctx.save();
+      ctx.globalAlpha = clamp(alpha, 0, 1) * (scan / 100) * 0.5;
+      ctx.fillStyle = '#000';
+      for (let sy = 0; sy < h; sy += 3) ctx.fillRect(0, sy, w, 1);
+      ctx.restore();
+    }
+
+    // 四周溢出 / 边框抖动。
+    if (border > 0.5) {
+      const edge = Math.round((border / 100) * 26) + 1;
+      ctx.save();
+      ctx.globalAlpha = clamp(alpha, 0, 1) * 0.85;
+      for (let i = 0; i < 4; i += 1) {
+        const off = (rnd(800 + i) - 0.5) * edge;
+        if (i === 0) ctx.drawImage(src, 0, 0, w, edge, off, 0, w, edge);
+        else if (i === 1) ctx.drawImage(src, 0, h - edge, w, edge, -off, h - edge, w, edge);
+        else if (i === 2) ctx.drawImage(src, 0, 0, edge, h, 0, off, edge, h);
+        else ctx.drawImage(src, w - edge, 0, edge, h, w - edge, -off, edge, h);
+      }
+      ctx.restore();
+    }
+  }
+
+  _fxSourceLayer(w, h, ctx) {
+    if (!this._fxCanvas) this._fxCanvas = document.createElement('canvas');
+    if (this._fxCanvas.width !== w || this._fxCanvas.height !== h) {
+      this._fxCanvas.width = w;
+      this._fxCanvas.height = h;
+    }
+    const sctx = this._fxCanvas.getContext('2d');
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.globalCompositeOperation = 'source-over';
+    sctx.globalAlpha = 1;
+    sctx.clearRect(0, 0, w, h);
+    sctx.drawImage(ctx.canvas, 0, 0, w, h);
+    return this._fxCanvas;
+  }
+
+  _fxTintLayer(w, h) {
+    if (!this._fxTint) this._fxTint = document.createElement('canvas');
+    if (this._fxTint.width !== w || this._fxTint.height !== h) {
+      this._fxTint.width = w;
+      this._fxTint.height = h;
+    }
+    return this._fxTint;
   }
 
   _drawSubtitles(ctx, w, h, time, cues) {

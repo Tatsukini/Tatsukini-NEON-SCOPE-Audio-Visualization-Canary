@@ -639,6 +639,8 @@ class NeonScopeApp {
         location.reload();
       } else if (data?.action === 'new-archive-request') {
         this._newArchiveFlow();
+      } else if (data?.action === 'app-command' && data.command) {
+        this._runAppCommand(String(data.command));
       } else if (data?.action === 'plugins-changed') {
         if (this._standaloneSettings) {
           this._renderPluginManager();
@@ -671,10 +673,14 @@ class NeonScopeApp {
         this._onAppUpdateError(data);
       } else if (data?.action === 'flush-autosave') {
         // The host tears the WebView down as soon as this returns, so the
-        // save must complete before answering.
+        // save must complete before answering. ok:false 会让宿主中断退出。
         this._flushExitAutosave()
-          .catch(() => {})
-          .finally(() => window.chrome.webview.postMessage({ action: 'autosave-flushed' }));
+          .then((ok) => window.chrome.webview.postMessage({ action: 'autosave-flushed', ok: ok !== false }))
+          .catch((err) => window.chrome.webview.postMessage({
+            action: 'autosave-flushed',
+            ok: false,
+            message: String(err?.message || err || ''),
+          }));
       }
     });
   }
@@ -2416,13 +2422,56 @@ class NeonScopeApp {
     this.dom.aboutLicensesBtn?.addEventListener('click', () => {
       this._renderLicenses();
       this._openModal('licenses');
-    });
-    this.dom.licenseList?.addEventListener('click', (e) => {
+    });    this.dom.licenseList?.addEventListener('click', (e) => {
       const link = e.target.closest('a[href]');
       if (!link) return;
       e.preventDefault();
       this._openExternal(link.href);
     });
+  }
+
+  /** 原生菜单栏 / 托盘菜单下发的通用命令。 */
+  _runAppCommand(command) {
+    switch (command) {
+      case 'new-archive': this._newArchiveFlow(); break;
+      case 'open-archive': this.dom.archiveFile?.click(); break;
+      case 'save-archive': this._saveArchive(); break;
+      case 'import-audio': this.dom.audioFile?.click(); break;
+      case 'import-midi': this.dom.midiFile?.click(); break;
+      case 'import-layout': this.dom.layoutImportBtn?.click(); break;
+      case 'export-layout': this.dom.layoutExportBtn?.click(); break;
+      case 'export-video': this._openExport(); break;
+      case 'export-animation': this._exportAnimationScript(); break;
+      case 'import-animation': this.dom.fileAnimImportBtn?.click(); break;
+      case 'editing-toggle': this._setEditing(!this.state.settings.editing); break;
+      case 'snap-toggle': this._setSnap(!this.state.settings.snap); break;
+      case 'loop-toggle': this._toggleLoop(); break;
+      case 'focus-toggle': this._toggleFocus(); break;
+      case 'timeline-toggle': this._applyTimelineOpen(!(this.state.settings.timelineOpen !== false)); break;
+      case 'keyframes-open': this._showKeyframeRack(); break;
+      case 'add-action': this._openActionBuilder('effect'); break;
+      case 'animation-undo': this._undoAnimation(); break;
+      case 'animation-redo': this._redoAnimation(); break;
+      case 'reset-panels': this._resetPanels(); break;
+      case 'shortcuts': this._openShortcuts(); break;
+      case 'help': this._openModal('help'); break;
+      case 'check-update': this._checkAppUpdate().catch(() => {}); break;
+      case 'plugins-refresh':
+        this._reloadPluginsFromStorage().catch((err) => this._toast(`插件重载失败：${err.message}`, 'error', 4200));
+        break;
+      case 'open-wiki':
+        this._openExternal('https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization/wiki');
+        break;
+      case 'open-issues':
+        this._openExternal('https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization/issues');
+        break;
+      case 'open-repository':
+        this._openExternal('https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary');
+        break;
+      case 'open-afdian': this._openExternal('https://afdian.com/a/tatsukini2333'); break;
+      case 'open-bilibili': this._openExternal('https://space.bilibili.com/3546631108561311'); break;
+      default: break;
+    }
   }
 
   _openExternal(url) {
@@ -5809,7 +5858,7 @@ class NeonScopeApp {
     if (spec.kind === 'color') {
       return p[prop] || (prop === 'accent' ? this.state.settings.accent : prop === 'bg' ? this.state.settings.bgColor : '#0F1C4A');
     }
-    return 0;
+    return p[prop] ?? 0;
   }
 
   _ensureAutomation() {
@@ -6195,6 +6244,14 @@ class NeonScopeApp {
       set('effect', p.effect || 'blur');
       set('duration', cue.duration);
       set('amount', p.amount ?? 35);
+      set('split', p.split || 'rg');
+      set('direction', p.direction ?? 0);
+      set('jitter', p.jitter ?? 45);
+      set('tear', p.tear ?? 25);
+      set('noise', p.noise ?? 18);
+      set('scan', p.scan ?? 30);
+      set('border', p.border ?? 20);
+      set('sensitivity', p.sensitivity ?? 100);
     }
     if (cue.type === 'intro') {
       set('duration', cue.duration);
@@ -6354,10 +6411,21 @@ class NeonScopeApp {
       body = this._actionField('genre', 'Genre', { value: this.state.info.genre || 'Drum & Bass', wide: true });
     } else if (type === 'effect') {
       body = [
-        this._actionSelect('effect', '特效', ['blur', 'motion-blur', 'exposure', 'glow', 'shake-x', 'shake-y', 'shake-zoom'], 'blur'),
+        this._actionSelect('effect', '特效', ['blur', 'motion-blur', 'exposure', 'glow', 'chroma-shake', 'shake-x', 'shake-y', 'shake-zoom'], 'blur'),
         this._actionField('duration', '持续', { type: 'number', value: '1', min: 0.01, step: 'any' }),
         this._actionField('amount', '强度', { type: 'number', value: '35', min: 0, max: 100, step: 1 }),
         `<p class="action-builder-note">0–100；shake-* 的 duration 是单次摆动长度。</p>`,
+        `<div class="action-builder-page-group" data-action-chroma>
+          <p class="action-builder-note">色差震动参数：</p>
+          ${this._actionSelect('split', '分离通道', [['rg', '红 / 青'], ['rb', '红 / 蓝'], ['gb', '绿 / 蓝']], 'rg')}
+          ${this._actionField('direction', '色差方向（度）', { type: 'number', value: '0', min: -360, max: 360, step: 1 })}
+          ${this._actionField('jitter', '抖动频率', { type: 'number', value: '45', min: 0, max: 100, step: 1 })}
+          ${this._actionField('tear', '撕裂强度', { type: 'number', value: '25', min: 0, max: 100, step: 1 })}
+          ${this._actionField('noise', '噪点密度', { type: 'number', value: '18', min: 0, max: 100, step: 1 })}
+          ${this._actionField('scan', '扫描线', { type: 'number', value: '30', min: 0, max: 100, step: 1 })}
+          ${this._actionField('border', '边框抖动', { type: 'number', value: '20', min: 0, max: 100, step: 1 })}
+          ${this._actionField('sensitivity', '随音频敏感度', { type: 'number', value: '100', min: 0, max: 300, step: 1 })}
+        </div>`,
       ].join('');
     } else if (type === 'intro') {
       body = [
@@ -6479,6 +6547,16 @@ class NeonScopeApp {
         `amount=${this._actionFieldValue('amount') || '35'}`,
       ];
       if (effect === 'glow') parts.push('colors=2,3');
+      if (effect === 'chroma-shake') {
+        parts.push(`split=${this._actionFieldValue('split') || 'rg'}`);
+        parts.push(`direction=${this._actionFieldValue('direction') || '0'}`);
+        parts.push(`jitter=${this._actionFieldValue('jitter') || '45'}`);
+        parts.push(`tear=${this._actionFieldValue('tear') || '25'}`);
+        parts.push(`noise=${this._actionFieldValue('noise') || '18'}`);
+        parts.push(`scan=${this._actionFieldValue('scan') || '30'}`);
+        parts.push(`border=${this._actionFieldValue('border') || '20'}`);
+        parts.push(`sensitivity=${this._actionFieldValue('sensitivity') || '100'}`);
+      }
       return parts.join(' ');
     }
     if (type === 'intro') return `${time} intro duration=${this._actionFieldValue('duration') || '5'} blur=${this._actionFieldValue('blur') || '35'}`;
@@ -6513,6 +6591,14 @@ class NeonScopeApp {
   }
 
   _updateActionBuilderPreview() {
+    // 色差震动的细分参数只在选中该特效时出现。
+    if (this.dom.actionBuilderType?.value === 'effect') {
+      const group = this.dom.actionBuilderFields.querySelector('[data-action-chroma]');
+      if (group) {
+        const effect = this.dom.actionBuilderFields.querySelector('[data-action-field="effect"]')?.value;
+        group.classList.toggle('hidden', effect !== 'chroma-shake');
+      }
+    }
     if (this.dom.actionBuilderPreview) this.dom.actionBuilderPreview.textContent = this._generateActionLine();
   }
 
@@ -8118,7 +8204,11 @@ class NeonScopeApp {
     // Launch → close with no project edits: nothing to persist, exit immediately.
     if (!this._sessionHasChanges()) return true;
     const willSave = !this._standaloneSettings && this.state.settings.autoSave && this._isNative;
-    if (!willSave) return this._flushAutoSave();
+    if (!willSave) {
+      // 浏览器版仍冲刷 IndexedDB；关掉自动存档时没有东西要写，直接放行退出。
+      if (this.state.settings.autoSave && !this._standaloneSettings) return this._flushAutoSave();
+      return true;
+    }
     const overlay = this._showAutosaveOverlay();
     let ok = false;
     try {
@@ -11246,6 +11336,16 @@ function parseAnimationScript(text) {
       base.params.amount = num('amount', 35);
       base.duration = Math.max(0.1, base.duration);
       base.value = base.params.effect;
+      if (base.params.effect === 'chroma-shake') {
+        base.params.split = ['rg', 'rb', 'gb'].includes(tokens.split) ? tokens.split : 'rg';
+        base.params.direction = clamp(num('direction', 0), -360, 360);
+        base.params.jitter = clamp(num('jitter', 45), 0, 100);
+        base.params.tear = clamp(num('tear', 25), 0, 100);
+        base.params.noise = clamp(num('noise', 18), 0, 100);
+        base.params.scan = clamp(num('scan', 30), 0, 100);
+        base.params.border = clamp(num('border', 20), 0, 100);
+        base.params.sensitivity = clamp(num('sensitivity', 100), 0, 300);
+      }
     } else if (type === 'text' || type === 'subtitle') {
       base.type = type === 'subtitle' ? 'subtitle' : 'text';
       const rawText = tokens.text ?? tokens.value ?? rest.replace(/[a-zA-Z_]+=(?:"[^"]*"|'[^']*'|[^\s]+)/g, '').trim();
@@ -11341,7 +11441,14 @@ function serializeAnimationCues(cues) {
     const t = formatCueTime(cue.time);
     const p = cue.params || {};
     if (cue.type === 'effect') {
-      return `${t} effect ${p.effect || 'blur'} duration=${Number(cue.duration).toFixed(2)} amount=${p.amount ?? 35}`;
+      const effect = p.effect || 'blur';
+      let line = `${t} effect ${effect} duration=${Number(cue.duration).toFixed(2)} amount=${p.amount ?? 35}`;
+      if (effect === 'chroma-shake') {
+        line += ` split=${p.split || 'rg'} direction=${p.direction ?? 0} jitter=${p.jitter ?? 45}`
+          + ` tear=${p.tear ?? 25} noise=${p.noise ?? 18} scan=${p.scan ?? 30}`
+          + ` border=${p.border ?? 20} sensitivity=${p.sensitivity ?? 100}`;
+      }
+      return line;
     }
     if (cue.type === 'text' || cue.type === 'subtitle') {
       const text = p.text ?? cue.value ?? 'Text overlay';

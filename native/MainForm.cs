@@ -93,21 +93,101 @@ internal sealed class MainForm : Form
         };
 
         var fileMenu = new ToolStripMenuItem("文件");
-        fileMenu.DropDown.Renderer = new DarkMenuRenderer();
-        var settingsItem = new ToolStripMenuItem("设置…")
+        var editMenu = new ToolStripMenuItem("编辑");
+        var viewMenu = new ToolStripMenuItem("视图");
+        var animMenu = new ToolStripMenuItem("动画");
+        var pluginMenu = new ToolStripMenuItem("插件");
+        var helpMenu = new ToolStripMenuItem("帮助");
+        foreach (var menu in new[] { fileMenu, editMenu, viewMenu, animMenu, pluginMenu, helpMenu })
         {
-            ShortcutKeyDisplayString = "设置 → 文件",
-            Padding = new Padding(6, 4, 6, 4),
-        };
-        settingsItem.Click += (_, _) => OpenSettingsWindow("files");
-        var newArchiveItem = new ToolStripMenuItem("新建存档…")
+            menu.DropDown.Renderer = new DarkMenuRenderer();
+            menu.Padding = new Padding(6, 2, 6, 2);
+        }
+
+        // 文件
+        fileMenu.DropDownItems.AddRange(new ToolStripItem[]
         {
-            ShortcutKeyDisplayString = "保存当前工程后新建",
-            Padding = new Padding(6, 4, 6, 4),
-        };
-        newArchiveItem.Click += (_, _) => PostToMain("{\"action\":\"new-archive-request\"}");
-        fileMenu.DropDownItems.AddRange(new ToolStripItem[] { settingsItem, newArchiveItem });
-        _menuStrip.Items.Add(fileMenu);
+            CommandItem("新建存档…", "保存当前工程后新建", "new-archive"),
+            CommandItem("打开存档…", "导入 .NEON 工程", "open-archive"),
+            CommandItem("保存存档", "Ctrl + S", "save-archive"),
+            new ToolStripSeparator(),
+            CommandItem("导入音频…", "mp3 / wav / flac / ogg", "import-audio"),
+            CommandItem("导入 MIDI…", "可多选，轨道合并进 3D 卷帘", "import-midi"),
+            new ToolStripSeparator(),
+            CommandItem("导入舞台排版…", ".NEONMDUL", "import-layout"),
+            CommandItem("导出舞台排版…", ".NEONMDUL", "export-layout"),
+            CommandItem("导入动画脚本…", ".json / 旧 .txt", "import-animation"),
+            CommandItem("导出动画脚本…", ".json", "export-animation"),
+            new ToolStripSeparator(),
+            CommandItem("导出视频…", "Ctrl + Shift + E", "export-video"),
+            new ToolStripSeparator(),
+            SettingsItem("设置…", "files"),
+            new ToolStripSeparator(),
+            ExitItem(),
+        });
+
+        // 编辑
+        editMenu.DropDownItems.AddRange(new ToolStripItem[]
+        {
+            CommandItem("编辑 / 预览模式", "E", "editing-toggle"),
+            CommandItem("吸附对齐", "G", "snap-toggle"),
+            new ToolStripSeparator(),
+            CommandItem("撤销动画编辑", "Ctrl + Z", "animation-undo"),
+            CommandItem("重做动画编辑", "Ctrl + Shift + Z", "animation-redo"),
+            new ToolStripSeparator(),
+            CommandItem("恢复默认面板布局", "Ctrl + Shift + R", "reset-panels"),
+            CommandItem("快捷键映射表…", "F1", "shortcuts"),
+        });
+
+        // 视图
+        viewMenu.DropDownItems.AddRange(new ToolStripItem[]
+        {
+            CommandItem("显示 / 收起时间轴", "T", "timeline-toggle"),
+            CommandItem("关键帧管理总线", "K", "keyframes-open"),
+            CommandItem("专注预览", "F", "focus-toggle"),
+            CommandItem("循环播放", "L", "loop-toggle"),
+        });
+
+        // 动画
+        animMenu.DropDownItems.AddRange(new ToolStripItem[]
+        {
+            CommandItem("添加动作…", "A", "add-action"),
+            new ToolStripSeparator(),
+            CommandItem("导入动画脚本…", ".json / 旧 .txt", "import-animation"),
+            CommandItem("导出动画脚本…", ".json", "export-animation"),
+        });
+
+        // 插件
+        pluginMenu.DropDownItems.AddRange(new ToolStripItem[]
+        {
+            SettingsItem("插件管理…", "plugins"),
+            CommandItem("重新加载插件", "从本地记录重新激活", "plugins-refresh"),
+        });
+
+        // 帮助
+        var contactMenu = new ToolStripMenuItem("联系方式");
+        contactMenu.DropDown.Renderer = new DarkMenuRenderer();
+        contactMenu.DropDownItems.AddRange(new ToolStripItem[]
+        {
+            UrlItem("爱发电 · afdian.com", "https://afdian.com/a/tatsukini2333"),
+            UrlItem("Bilibili · 个人空间", "https://space.bilibili.com/3546631108561311"),
+            UrlItem("GitHub Issues · 反馈问题", "https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization/issues"),
+            UrlItem("项目仓库 · Canary", "https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary"),
+        });
+        helpMenu.DropDownItems.AddRange(new ToolStripItem[]
+        {
+            CommandItem("帮助文档（Wiki）", "进阶配置与罕见故障", "open-wiki"),
+            CommandItem("应用内帮助", "F2 · 常用操作与常见问题", "help"),
+            CommandItem("快捷键映射表…", "F1", "shortcuts"),
+            new ToolStripSeparator(),
+            CommandItem("检查更新…", "按当前更新通道", "check-update"),
+            new ToolStripSeparator(),
+            contactMenu,
+            new ToolStripSeparator(),
+            SettingsItem("关于…", "about"),
+        });
+
+        _menuStrip.Items.AddRange(new ToolStripItem[] { fileMenu, editMenu, viewMenu, animMenu, pluginMenu, helpMenu });
         MainMenuStrip = _menuStrip;
         _shell.Controls.Add(_menuStrip, 0, 0);
 
@@ -324,7 +404,10 @@ internal sealed class MainForm : Form
                         PostToMain($"{{\"action\":\"archive-import\",\"archive\":{archive.GetRawText()}}}");
                     break;
                 case "autosave-flushed":
-                    _autosaveFlush?.TrySetResult(true);
+                    // 页面回传 ok:false 表示这次冲刷没写成，退出流程要拦下来。
+                    var flushedOk = !(doc.RootElement.TryGetProperty("ok", out var okElement)
+                        && okElement.ValueKind == JsonValueKind.False);
+                    _autosaveFlush?.TrySetResult(flushedOk);
                     break;
                 case "plugin-update-prompt":
                     ShowPluginUpdatePrompt(doc.RootElement);
@@ -597,6 +680,50 @@ internal sealed class MainForm : Form
         catch (Exception ex)
         {
             AppPaths.Log("Posting to main window failed: " + ex.Message);
+        }
+    }
+
+    private ToolStripMenuItem CommandItem(string text, string? hint, string command)
+    {
+        var item = new ToolStripMenuItem(text)
+        {
+            Padding = new Padding(6, 4, 6, 4),
+            ShortcutKeyDisplayString = hint,
+        };
+        item.Click += (_, _) => PostToMain($"{{\"action\":\"app-command\",\"command\":\"{command}\"}}");
+        return item;
+    }
+
+    private ToolStripMenuItem SettingsItem(string text, string tab)
+    {
+        var item = new ToolStripMenuItem(text) { Padding = new Padding(6, 4, 6, 4) };
+        item.Click += (_, _) => OpenSettingsWindow(tab);
+        return item;
+    }
+
+    private ToolStripMenuItem UrlItem(string text, string url)
+    {
+        var item = new ToolStripMenuItem(text) { Padding = new Padding(6, 4, 6, 4) };
+        item.Click += (_, _) => OpenExternalUrl(url);
+        return item;
+    }
+
+    private ToolStripMenuItem ExitItem()
+    {
+        var item = new ToolStripMenuItem("退出") { Padding = new Padding(6, 4, 6, 4) };
+        item.Click += (_, _) => Close();
+        return item;
+    }
+
+    private void OpenExternalUrl(string url)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            AppPaths.Log("Open external failed: " + ex.Message);
         }
     }
 
@@ -1024,33 +1151,71 @@ internal sealed class MainForm : Form
         }
         if (choice != CloseChoice.Exit) return;
         _closing = true;
-        await ShutdownAsync();
+
+        // 自动存档失败时中断退出：不能带着未保存的改动关掉程序。
+        var flushed = await TryFlushAutosaveAsync();
+        if (!flushed)
+        {
+            _closing = false;
+            _allowClose = false;
+            AppPaths.Log("Exit interrupted: final autosave failed.");
+            var answer = MessageBox.Show(
+                this,
+                "自动存档失败，已经中断这次退出，未保存的改动还在。\n\n" +
+                "可以先检查存档路径是否可写，或直接在界面上手动保存一次。\n\n" +
+                "仍要强制退出吗？（会丢失最近的改动）",
+                "NEON//SCOPE · 存档失败",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2);
+            if (answer != DialogResult.Yes) return;
+            _closing = true;
+            await ShutdownAsync(flushAutosave: false);
+            return;
+        }
+        await ShutdownAsync(flushAutosave: false);
     }
 
-    private async Task ShutdownAsync()
+    /// <summary>
+    /// 请页面冲刷一次自动存档。返回 false 表示没写成或超时。
+    /// </summary>
+    private async Task<bool> TryFlushAutosaveAsync()
+    {
+        var core = _webView?.CoreWebView2;
+        if (core == null) return true;
+        try
+        {
+            // ExecuteScriptAsync cannot await a promise returned by the page, so
+            // the page signals completion with a second web message instead.
+            _autosaveFlush = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            core.PostWebMessageAsJson("{\"action\":\"flush-autosave\"}");
+            var finished = await Task.WhenAny(_autosaveFlush.Task, Task.Delay(TimeSpan.FromSeconds(8)));
+            if (finished != _autosaveFlush.Task)
+            {
+                AppPaths.Log("Final autosave flush timed out.");
+                return false;
+            }
+            return _autosaveFlush.Task.Result;
+        }
+        catch (Exception ex)
+        {
+            AppPaths.Log("Final autosave flush failed: " + ex.Message);
+            return false;
+        }
+        finally
+        {
+            _autosaveFlush = null;
+        }
+    }
+
+    private async Task ShutdownAsync(bool flushAutosave = true)
     {
         Text = "NEON//SCOPE — 正在关闭…";
         try
         {
             // Persist the latest project before tearing the WebView down so an
             // enabled autosave restore resumes exactly where the user left off.
-            // ExecuteScriptAsync cannot await a promise returned by the page, so
-            // the page signals completion with a second web message instead.
-            try
-            {
-                var core = _webView?.CoreWebView2;
-                if (core != null)
-                {
-                    _autosaveFlush = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                    core.PostWebMessageAsJson("{\"action\":\"flush-autosave\"}");
-                    await Task.WhenAny(_autosaveFlush.Task, Task.Delay(TimeSpan.FromSeconds(8)));
-                    _autosaveFlush = null;
-                }
-            }
-            catch (Exception ex)
-            {
-                AppPaths.Log("Final autosave flush failed: " + ex.Message);
-            }
+            if (flushAutosave) await TryFlushAutosaveAsync();
 
             _lifetime.Cancel();
             if (_settingsForm != null && !_settingsForm.IsDisposed)
