@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Tatsukini
+﻿// Copyright (C) 2026 Tatsukini
 import { EXPORT_QUALITIES } from './core.js';
 
 /**
@@ -420,23 +420,25 @@ export class VideoExporter {
     const frameBase = Number(this.visualizer.frameCount) || 0;
     let lastTime = 0;
     let hiddenSince = 0;
-    // 固定帧号泵：媒体时间每前进 1/fps 才交出一帧。
-    let lastFrameIndex = -1;
+    // 固定帧号泵：按「已交付帧数」推排期，而不是按墙钟算帧号。
+    // 墙钟算帧号会在页面卡一下时直接跳过帧号（实测 10 秒掉了 9 帧），
+    // 按交付数排期则只推迟交付、不跳号；落后太多时才靠降速录制兜底。
+    const frameWall = (index) => startedWall + (index / Math.max(1, fps * rate)) * 1000;
+    let nextFrameIndex = 0;
     let pumpedFrames = 0;
-    let droppedFrames = 0;
     if (useFixedFrames) {
       const pump = () => {
         if (this.cancelled || !this.active) return;
-        const wall = (performance.now() - startedWall) / 1000;
-        const mediaT = Math.min(duration, wall * rate);
-        const index = Math.floor(mediaT * fps + 1e-6);
-        if (index > lastFrameIndex) {
-          if (lastFrameIndex >= 0) droppedFrames += Math.max(0, index - lastFrameIndex - 1);
-          lastFrameIndex = index;
+        const now = performance.now();
+        let guard = 0;
+        // 卡顿后最多一次补 4 帧，避免长时间停顿后一次性灌爆编码器。
+        while (now >= frameWall(nextFrameIndex) && guard < 4) {
           try {
             videoTrack.requestFrame();
             pumpedFrames += 1;
           } catch { /* track already closed */ }
+          nextFrameIndex += 1;
+          guard += 1;
         }
         this._pumpRaf = requestAnimationFrame(pump);
       };
@@ -512,9 +514,7 @@ export class VideoExporter {
     const mediaSeconds = Math.max(0.1, Math.min(duration, lastTime));
     const expectedFrames = Math.max(1, Math.round(fps * mediaSeconds));
     const delivered = useFixedFrames ? pumpedFrames : recFrames;
-    const dropped = useFixedFrames
-      ? droppedFrames
-      : Math.max(0, expectedFrames - delivered);
+    const dropped = Math.max(0, expectedFrames - delivered);
     const droppedRate = Math.max(0, Math.min(1, dropped / Math.max(1, delivered + dropped)));
     this.recordStats = { frames: delivered, expectedFrames, droppedRate, dropped, fixedFrames: useFixedFrames };
     this._log(`[record] 丢帧统计 · 交付 ${delivered}/${expectedFrames} 帧 · 丢 ${dropped} 帧 · 丢帧率 ${(droppedRate * 100).toFixed(3)}%${useFixedFrames ? ' · 固定帧号驱动' : ' · 自然采样'}`);
