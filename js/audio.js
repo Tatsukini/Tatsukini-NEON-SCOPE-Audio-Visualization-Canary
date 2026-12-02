@@ -172,6 +172,13 @@ export class AudioEngine {
     this.analyserR.smoothingTimeConstant = s;
   }
 
+  /** Track identity from an archive whose audio entry is missing. */
+  setSilentTrack(meta = {}) {
+    if (!meta || !meta.name) return;
+    this.track = { ...meta, file: meta.file || meta.name };
+    this.onState?.('loaded', this.track);
+  }
+
   setBuffer(buffer, meta = {}) {
     this.stop();
     this.buffer = buffer;

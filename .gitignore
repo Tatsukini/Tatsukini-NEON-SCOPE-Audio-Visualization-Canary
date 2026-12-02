@@ -19,3 +19,6 @@ native/**/NEONScopeData/
 node_modules/
 .DS_Store
 Thumbs.db
+Autosave/
+.neon-scope-tmp/
+

@@ -529,6 +529,12 @@ class NeonScopeApp {
       if (this._skipUnloadSave) return;
       try { this._saveNow(); } catch { /* noop */ }
     });
+    document.addEventListener('visibilitychange', () => {
+      // The archive write is asynchronous, so a close that lands between two
+      // interval ticks would lose the last edits. Flush as soon as the window
+      // starts going away, then again on the next tick if it is still here.
+      if (document.hidden && !this._skipUnloadSave) this._flushAutoSave().catch(() => {});
+    });
     this._bindNativeBridge();
     this._notifyNativePaths();
     this._bindExternalSettingsSync();
@@ -2236,6 +2242,26 @@ class NeonScopeApp {
       if (!file) return;
       try {
         const text = await file.text();
+        const trimmed = text.trim();
+        if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+          let payload;
+          try { payload = JSON.parse(trimmed); } catch (err) { throw new Error(`JSON 解析失败：${err.message}`); }
+          const cues = Array.isArray(payload) ? payload : payload?.cues;
+          if (!Array.isArray(cues) || !cues.length) throw new Error('JSON 中没有动画动作');
+          this._pushAnimationHistory();
+          this.state.animationCues = cues.map((cue) => ({
+            ...cue,
+            id: cue?.id || uid('cue'),
+            time: Math.max(0, Number(cue?.time) || 0),
+            duration: Math.max(0, Number(cue?.duration) || 0),
+            params: cue?.params && typeof cue.params === 'object' ? cue.params : {},
+          })).sort((a, b) => a.time - b.time);
+          this.dom.animScript.value = serializeAnimationCues(this.state.animationCues);
+          this._renderAnimationCues();
+          this._persist();
+          this._toast(`已载入动画 JSON · ${this.state.animationCues.length} 个动作`, 'success');
+          return;
+        }
         this.dom.animScript.value = text;
         this._applyAnimationScript();
       } catch (err) {
@@ -3771,14 +3797,24 @@ class NeonScopeApp {
     this._toast(`已应用动画脚本 · ${cues.length} 个动作`, 'success');
   }
 
+  _animationScriptJSON() {
+    return JSON.stringify({
+      format: 'neon-scope-animation',
+      version: 1,
+      savedAt: new Date().toISOString(),
+      title: this.audio.track?.name || 'NEON//SCOPE',
+      cues: this.state.animationCues || [],
+    }, null, 2);
+  }
+
   _exportAnimationScript() {
-    const text = serializeAnimationCues(this.state.animationCues || []);
+    const text = this._animationScriptJSON();
     if (!text.trim()) {
       this._toast('还没有动画动作可以导出', 'error');
       return;
     }
-    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-    downloadBlob(blob, `${sanitizeFilename(this.audio.track?.name || 'neon-scope')}-animation.txt`);
+    const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+    downloadBlob(blob, `${sanitizeFilename(this.audio.track?.name || 'neon-scope')}-animation.json`);
     this._toast(`已导出动画脚本 · ${this.state.animationCues.length} 个动作`, 'success');
   }
 
@@ -3805,6 +3841,17 @@ class NeonScopeApp {
         drumBoard: this.state.drumBoard,
         animationCues: this.state.animationCues,
         exportSettings: this.exportSettings,
+        // Track identity only: byte payloads live in the zip entries, and the
+        // MIDI layers are written to midi/layers.json.
+        track: {
+          name: this.audio.track?.name || '',
+          artist: this.audio.track?.artist || '',
+          bpm: this.audio.track?.bpm || 0,
+          duration: this.audio.duration || 0,
+        },
+        audioAsset: this.audioAsset
+          ? { name: this.audioAsset.name, type: this.audioAsset.type || 'audio/wav' }
+          : null,
       },
     };
   }
@@ -5150,11 +5197,18 @@ class NeonScopeApp {
 
   _applyLayout(layout) {
     if (!layout || !Array.isArray(layout.modules)) throw new Error('不是有效的 .NEONMDUL 排版');
-    const modules = this._sanitizeModules(layout.modules);
-    if (layout.modules.length && !modules.length) throw new Error('排版中没有可用的模块');
+    const modules = layout.modules
+      .filter((mod) => mod && MODULE_DEFS[mod.type])
+      .map((mod) => this._sanitizeModules([mod])[0])
+      .filter(Boolean);
+    if (layout.modules.length && !modules.length) {
+      throw new Error('排版中的模块类型当前不可用（可能缺少对应插件）');
+    }
     this.state.modules = modules;
     this.state.selectedId = null;
     this.state.preset = layout.preset || 'custom';
+    this._autoSaveSignature = '';
+    this._markDirty();
     this.visualizer.states.clear();
     this.visualizer.syncOverlay();
     this._syncSelectionUI(null);
@@ -5162,6 +5216,7 @@ class NeonScopeApp {
     this._syncCanvasMeta();
     this._renderMidiBus();
     this._persist();
+    this._toast(`排版已应用 · ${modules.length} 个模块`, 'success', 2200);
   }
 
   async _loadLayoutSlot() {
@@ -5242,7 +5297,13 @@ class NeonScopeApp {
       if (!confirmed) return;
     }
     const layersFile = files.get('midi/layers.json');
-    const layers = layersFile ? (JSON.parse(decoder.decode(layersFile)).layers || []) : [];
+    let layers = layersFile ? (JSON.parse(decoder.decode(layersFile)).layers || []) : [];
+    if (!layers.length) {
+      // Older archives only carry the parsed layers inside project.json.
+      const stored = Array.isArray(archive.project?.midiLayers) ? archive.project.midiLayers
+        : (archive.project?.midi?.notes?.length ? [archive.project.midi] : []);
+      layers = stored.filter((layer) => layer && Array.isArray(layer.notes) && layer.notes.length);
+    }
     const midiFiles = archive.files?.midi || [];
     layers.forEach((layer, index) => {
       const descriptor = midiFiles.find((item) => item.index === index) || midiFiles[index];
@@ -5278,6 +5339,9 @@ class NeonScopeApp {
         bytes: audioBytes,
       } : null,
       layers,
+      // The archive already carries the full project; hand it to the next page
+      // load so autosave restore and archive import cannot drop module/MIDI state.
+      project: archive.project,
     };
     await putPendingArchive(pending);
     this._skipUnloadSave = true;
@@ -7665,6 +7729,9 @@ class NeonScopeApp {
     if (!this.state.settings.autoSave) return;
     const seconds = clamp(Number(this.state.settings.autoSaveInterval) || 360, 10, 86400);
     this._autoSaveTimer = setInterval(() => this._autoSaveTick(), seconds * 1000);
+    // Never let the first interval elapse before the very first snapshot:
+    // a session shorter than the interval would otherwise lose everything.
+    setTimeout(() => { this._autoSaveTick(); }, 1200);
   }
 
   _markDirty() {
@@ -7707,7 +7774,7 @@ class NeonScopeApp {
     if (this._standaloneSettings || this._autoSaveBusy || this._skipUnloadSave) return;
     if (!this.state.settings.autoSave) return;
     const signature = this._projectSignature();
-    if (!this._autoSaveDirty && signature === this._autoSaveSignature) {
+    if (signature === this._autoSaveSignature) {
       this._autoSaveIdleCount += 1;
       if (this._autoSaveIdleCount >= 5) {
         this._autoSavePaused = true;
@@ -7719,6 +7786,7 @@ class NeonScopeApp {
       }
       return;
     }
+    if (this._autoSaveBusy) return;
     this._autoSaveBusy = true;
     this._autoSaveDirty = false;
     this._autoSaveIdleCount = 0;
@@ -7735,10 +7803,14 @@ class NeonScopeApp {
       } else {
         await putAutosaveArchive({ savedAt: Date.now(), bytes });
       }
+      this._lastAutoSaveAt = Date.now();
       this._toast('自动存档已更新', 'success', 1600);
     } catch (err) {
-      console.warn('Autosave failed:', err);
+      // A failed write must not look like a successful one on the next tick,
+      // otherwise the signature check would suppress the retry forever.
+      this._autoSaveSignature = '';
       this._autoSaveDirty = true;
+      console.warn('Autosave failed:', err);
     } finally {
       this._autoSaveBusy = false;
     }
@@ -7751,8 +7823,14 @@ class NeonScopeApp {
       await new Promise((resolve) => setTimeout(resolve, 120));
     }
     this._autoSaveDirty = true;
+    // The tick is the only writer; wait for the write it actually started
+    // instead of racing a second concurrent one.
     await this._autoSaveTick();
-    return !this._autoSaveDirty;
+    const waitUntil = performance.now() + 15000;
+    while (this._autoSaveBusy && performance.now() < waitUntil) {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }
+    return !this._autoSaveDirty && !this._autoSaveBusy;
   }
 
   _showAutosaveOverlay() {
@@ -7843,6 +7921,21 @@ class NeonScopeApp {
   async _restorePendingArchive() {
     const pending = await takePendingArchive();
     if (!pending) return false;
+    if (!Array.isArray(pending.layers) || !pending.layers.length) {
+      const project = pending.project || {};
+      const stored = Array.isArray(project.midiLayers) && project.midiLayers.length
+        ? project.midiLayers
+        : (project.midi && Array.isArray(project.midi.notes) && project.midi.notes.length ? [project.midi] : []);
+      if (stored.length) {
+        pending.layers = stored.filter((layer) => layer && Array.isArray(layer.notes) && layer.notes.length);
+      }
+    }
+    // The archive knows the track identity even when the audio entry is
+    // missing; keep the title/BPM instead of showing NO SIGNAL.
+    const pendingMeta = pending.project?.project?.track || null;
+    if (pendingMeta?.name) {
+      this.audio.setSilentTrack(pendingMeta);
+    }
     if (pending.audio?.bytes) {
       const file = new File([pending.audio.bytes], pending.audio.name || 'audio.wav', { type: pending.audio.type || 'audio/wav' });
       const buffer = await this.audio.decodeFile(file);
