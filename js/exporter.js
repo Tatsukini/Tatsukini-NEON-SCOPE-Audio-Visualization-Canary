@@ -1,5 +1,101 @@
 // Copyright (C) 2026 Tatsukini
 import { EXPORT_QUALITIES } from './core.js';
+
+/**
+ * 把 AudioBuffer 重采样到目标采样率。采样率一致时直接返回原 buffer。
+ * 升采样只是插值模拟，不会凭空多出高频细节。
+ */
+export async function resampleBuffer(buffer, sampleRate) {
+  const target = Math.max(8000, Math.round(Number(sampleRate) || buffer.sampleRate));
+  if (target === buffer.sampleRate) return buffer;
+  const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!Offline) return buffer;
+  const length = Math.max(1, Math.ceil(buffer.duration * target));
+  const offline = new Offline(Math.min(8, Math.max(2, buffer.numberOfChannels)), length, target);
+  const source = offline.createBufferSource();
+  source.buffer = buffer;
+  source.connect(offline.destination);
+  source.start(0);
+  return offline.startRendering();
+}
+
+/** 伪杜比：把立体声矩阵铺到 6 声道（模拟，不是真 Dolby 编码）。 */
+function upmixToSix(source) {
+  const length = source.length;
+  const out = new Float32Array(length * 6);
+  const l = source.getChannelData(0);
+  const r = source.numberOfChannels > 1 ? source.getChannelData(1) : l;
+  for (let i = 0; i < length; i += 1) {
+    const a = l[i];
+    const b = r[i];
+    const base = i * 6;
+    out[base] = a;                 // L
+    out[base + 1] = b;             // R
+    out[base + 2] = (a + b) * 0.5; // C
+    out[base + 3] = (a + b) * 0.25; // LFE
+    out[base + 4] = a;             // SL
+    out[base + 5] = b;             // SR
+  }
+  return out;
+}
+
+/** 把 AudioBuffer 编成 WAV（16 / 24 bit 整数或 32 bit 浮点）。 */
+export function encodeWav(buffer, { bitDepth = '24', channels = 2 } = {}) {
+  const wantSix = Number(channels) === 6;
+  const ch = wantSix ? 6 : Math.min(2, buffer.numberOfChannels);
+  const frames = buffer.length;
+  const depth = bitDepth === '32f' ? 32 : bitDepth === '16' ? 16 : 24;
+  const bytesPerSample = depth === 16 ? 2 : depth === 24 ? 3 : 4;
+  const blockAlign = ch * bytesPerSample;
+  const dataSize = frames * blockAlign;
+  const out = new DataView(new ArrayBuffer(44 + dataSize));
+  const writeStr = (offset, text) => {
+    for (let i = 0; i < text.length; i += 1) out.setUint8(offset + i, text.charCodeAt(i));
+  };
+  writeStr(0, 'RIFF');
+  out.setUint32(4, 36 + dataSize, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  out.setUint32(16, 16, true);
+  out.setUint16(20, depth === 32 ? 3 : 1, true); // 3 = IEEE float
+  out.setUint16(22, ch, true);
+  out.setUint32(24, buffer.sampleRate, true);
+  out.setUint32(28, buffer.sampleRate * blockAlign, true);
+  out.setUint16(32, blockAlign, true);
+  out.setUint16(34, depth, true);
+  writeStr(36, 'data');
+  out.setUint32(40, dataSize, true);
+
+  const planar = wantSix
+    ? (() => {
+      const six = upmixToSix(buffer);
+      return Array.from({ length: 6 }, (_, c) => {
+        const arr = new Float32Array(frames);
+        for (let i = 0; i < frames; i += 1) arr[i] = six[i * 6 + c];
+        return arr;
+      });
+    })()
+    : Array.from({ length: ch }, (_, c) => buffer.getChannelData(Math.min(c, buffer.numberOfChannels - 1)));
+
+  let offset = 44;
+  for (let i = 0; i < frames; i += 1) {
+    for (let c = 0; c < ch; c += 1) {
+      const raw = Math.max(-1, Math.min(1, planar[c][i] || 0));
+      if (depth === 16) {
+        out.setInt16(offset, raw < 0 ? raw * 0x8000 : raw * 0x7fff, true);
+      } else if (depth === 24) {
+        const v = Math.round(raw < 0 ? raw * 0x800000 : raw * 0x7fffff);
+        out.setUint8(offset, v & 0xff);
+        out.setUint8(offset + 1, (v >> 8) & 0xff);
+        out.setUint8(offset + 2, (v >> 16) & 0xff);
+      } else {
+        out.setFloat32(offset, raw, true);
+      }
+      offset += bytesPerSample;
+    }
+  }
+  return new Blob([out.buffer], { type: 'audio/wav' });
+}
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 function nextFrame(timeout = 1500) {
   return new Promise((resolve) => {

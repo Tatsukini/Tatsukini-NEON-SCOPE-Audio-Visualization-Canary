@@ -648,10 +648,19 @@
                 <option value="192000">192 kHz · 升采样</option>
               </select>
             </label>
+            <label class="export-adv-field">
+              <span>位深 <em>BIT DEPTH · WAV</em></span>
+              <select id="bitDepthSelect" class="select">
+                <option value="16">16 bit · 整数</option>
+                <option value="24" selected>24 bit · 整数</option>
+                <option value="32f">32 bit · 浮点</option>
+              </select>
+            </label>
           </div>
           <div class="export-adv-toggles">
             <label class="check-row"><input type="checkbox" id="fakeHiresToggle" /><span>伪 Hi-Res（强制 96 kHz 升采样模拟）</span></label>
             <label class="check-row"><input type="checkbox" id="fakeDolbyToggle" /><span>伪杜比（立体声上混 5.1 模拟）</span></label>
+            <button type="button" class="mini-action" id="exportWavBtn">仅导出音频 WAV…</button>
           </div>
           <p class="export-adv-note">88.2 kHz 及以上的采样率是**升采样模拟**：源音频本身仍是 44.1 / 48 kHz，导出时由 FFmpeg 重采样写出，不会凭空多出高频细节。</p>
           <p class="export-adv-note">伪杜比是矩阵上混：把立体声铺到 6 个声道，不是真 Dolby Atmos 编码（那需要商业授权编码器），导出文件里只是一条 5.1 音轨。</p>

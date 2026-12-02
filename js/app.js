@@ -14,7 +14,7 @@ import { putPendingArchive, takePendingArchive, clearLastAudio, clearPendingArch
 import { parseMidi } from './midi.js';
 import { resolveTimeSignature, formatTimeSignature, parseTimeSignature, parseKey, suggestDrumTracks, resolveMidiTrackIndex, midiTrackKey, drumStepRows, stepCountFor, emptyPattern, STEPS_PER_BEAT, DRUM_TRACK_LIMIT, GM_DRUMS } from './music.js';
 import { Visualizer } from './visualizer.js';
-import { VideoExporter, downloadBlob, checkFfmpeg, sanitizeFilename, pickMime, pickDirectMime, convertTempEstimate } from './exporter.js';
+import { VideoExporter, downloadBlob, checkFfmpeg, sanitizeFilename, pickMime, pickDirectMime, convertTempEstimate, resampleBuffer, encodeWav } from './exporter.js';
 import { registerPluginDrawer, unregisterPluginDrawer } from './modules.js';
 import { Sfx } from './sfx.js';
 
@@ -60,7 +60,7 @@ const EXPORT_DEFAULTS = {
   quality: 1080, fps: 60, bitrate: 24, format: 'mp4', range: 'full',
   codec: 'h264', encoder: 'auto', crf: 'auto', preset: 'medium',
   audioCodec: 'aac', audioBitrate: 192, sampleRate: 48000, gop: 2,
-  advancedOpen: false, advPage: 1, fakeHires: false, fakeDolby: false,
+  advancedOpen: false, advPage: 1, fakeHires: false, fakeDolby: false, bitDepth: '24',
 };
 const EXPORT_CONTAINER_CODECS = {
   mp4: ['h264', 'h265', 'av1'],
@@ -1034,6 +1034,7 @@ class NeonScopeApp {
       fpsSeg: $('#fpsSeg'), formatSeg: $('#formatSeg'), bitrateSelect: $('#bitrateSelect'), rangeSelect: $('#rangeSelect'),
       exportAdvanced: $('#exportAdvanced'), exportAdvancedBtn: $('#exportAdvancedBtn'), exportAdvancedReset: $('#exportAdvancedReset'),
       exportAdvPager: $('#exportAdvPager'), fakeHiresToggle: $('#fakeHiresToggle'), fakeDolbyToggle: $('#fakeDolbyToggle'),
+      bitDepthSelect: $('#bitDepthSelect'), exportWavBtn: $('#exportWavBtn'),
       fpsInput: $('#fpsInput'), bitrateInput: $('#bitrateInput'), codecSelect: $('#codecSelect'),
       encoderSelect: $('#encoderSelect'), encoderHint: $('#encoderHint'), crfSelect: $('#crfSelect'),
       presetSelect: $('#presetSelect'), gopInput: $('#gopInput'), audioCodecSelect: $('#audioCodecSelect'),
@@ -2051,6 +2052,13 @@ class NeonScopeApp {
       this.exportSettings.fakeDolby = d.fakeDolbyToggle.checked;
       this._syncExportUI();
       this._persist();
+    });
+    d.bitDepthSelect?.addEventListener('change', () => {
+      this.exportSettings.bitDepth = d.bitDepthSelect.value;
+      this._persist();
+    });
+    d.exportWavBtn?.addEventListener('click', () => {
+      this._exportAudioOnlyWav().catch((err) => this._toast(`音频导出失败：${err.message}`, 'error', 6000));
     });
     d.exportAdvancedReset.addEventListener('click', () => {
       const es = this.exportSettings;
@@ -10862,6 +10870,7 @@ class NeonScopeApp {
     es.advPage = Number(es.advPage) === 2 ? 2 : 1;
     es.fakeHires = !!es.fakeHires;
     es.fakeDolby = !!es.fakeDolby;
+    es.bitDepth = ['16', '24', '32f'].includes(String(es.bitDepth)) ? String(es.bitDepth) : '24';
     return es;
   }
 
@@ -10870,6 +10879,25 @@ class NeonScopeApp {
     this.exportSettings.advPage = Number(page) === 2 ? 2 : 1;
     this._syncExportUI();
     this._persist();
+  }
+
+  /** 纯音频导出：按当前采样率 / 位深 / 声道设置生成 WAV，不录视频。 */
+  async _exportAudioOnlyWav() {
+    const buffer = this.audio.buffer;
+    if (!buffer) {
+      this._toast('还没有载入音频，无法导出纯音频', 'error', 4200);
+      return;
+    }
+    const es = this.exportSettings;
+    const sampleRate = es.fakeHires ? Math.max(96000, es.sampleRate) : es.sampleRate;
+    const channels = es.fakeDolby ? 6 : 2;
+    const rateNote = sampleRate > 48000 ? ` · ${Math.round(sampleRate / 1000)} kHz 升采样模拟` : '';
+    this._toast(`正在生成 WAV · ${es.bitDepth === '32f' ? '32 bit 浮点' : `${es.bitDepth} bit`}${es.fakeDolby ? ' · 5.1 上混模拟' : ''}${rateNote}`, 'info', 4200);
+    const resampled = await resampleBuffer(buffer, sampleRate);
+    const blob = encodeWav(resampled, { bitDepth: es.bitDepth, channels });
+    const name = `${sanitizeFilename(this.audio.track?.name || 'neon-scope')}-neon-scope.wav`;
+    downloadBlob(blob, name);
+    this._toast(`音频导出完成 · ${name} · ${humanBytes(blob.size)}`, 'success', 5200);
   }
 
   _toggleExportAdvanced(open) {
@@ -10905,6 +10933,7 @@ class NeonScopeApp {
     }
     if (d.fakeHiresToggle) d.fakeHiresToggle.checked = es.fakeHires === true;
     if (d.fakeDolbyToggle) d.fakeDolbyToggle.checked = es.fakeDolby === true;
+    if (d.bitDepthSelect) d.bitDepthSelect.value = es.bitDepth;
     d.fpsInput.value = String(es.fps);
     d.bitrateInput.value = String(es.bitrate);
     d.gopInput.value = String(es.gop);
