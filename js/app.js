@@ -579,6 +579,8 @@ class NeonScopeApp {
 
   _initAlphaNotice() {
     if (!this.dom.alphaNotice) return;
+    // 版本号只有 js/core.js 一处是真源，这里跟着它走，别再手写死。
+    if (this.dom.alphaBuildText) this.dom.alphaBuildText.textContent = `ALPHA BUILD / ${APP_VERSION_TAG}`;
     this.dom.alphaNotice.classList.remove('hidden');
     document.body.classList.add('alpha-locked');
     const dismiss = () => {
@@ -1031,6 +1033,7 @@ class NeonScopeApp {
       rotation: $('#rotation'), rotationOut: $('#rotationOut'),
       layerUpBtn: $('#layerUpBtn'), layerDownBtn: $('#layerDownBtn'), duplicateBtn: $('#duplicateBtn'),
       moduleAbout: $('#moduleAbout'), pluginInspectorSections: $('#pluginInspectorSections'),
+      alphaBuildText: $('#alphaBuildText'),
       pluginAddonPanels: $('#pluginAddonPanels'), previewQuality: $('#previewQuality'), exportPresetLabel: $('#exportPresetLabel'),
       openExportBtn: $('#openExportBtn'), autoSave: $('#autoSave'),
       autoSaveIntervalInput: $('#autoSaveIntervalInput'), restoreAutosaveToggle: $('#restoreAutosaveToggle'),

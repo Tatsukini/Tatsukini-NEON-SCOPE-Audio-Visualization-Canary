@@ -63,6 +63,38 @@ finally {
 Get-ChildItem $dist -Filter "*.xml" -ErrorAction SilentlyContinue | Remove-Item -Force
 Get-ChildItem $dist -Directory -Filter "NEONScopeData" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
 
+# js/core.js is the single source of truth for the version string. Everything
+# else that quotes a build tag (readme, exe notes, the in-app alpha banner via
+# APP_VERSION_TAG) must follow it, otherwise they silently drift.
+$coreText = Get-Content $corePath -Raw -Encoding UTF8
+$verParts = @{
+    version = [regex]::Match($coreText, "APP_VERSION = '([^']+)'").Groups[1].Value
+    channel = [regex]::Match($coreText, "APP_CHANNEL = '([^']+)'").Groups[1].Value
+    build   = [regex]::Match($coreText, "APP_BUILD = '([^']+)'").Groups[1].Value
+}
+if (-not $verParts.version -or -not $verParts.channel -or -not $verParts.build) {
+    throw "could not read APP_VERSION / APP_CHANNEL / APP_BUILD from js/core.js"
+}
+$tag = "V{0}_{1}_{2}" -f $verParts.version, $verParts.channel, $verParts.build
+$tagBadge = $tag.Replace('_', '__')
+
+$notesPath = Join-Path $root "EXE使用说明.txt"
+$notesLines = Get-Content $notesPath -Encoding UTF8
+if ($notesLines.Count -gt 0) {
+    $notesLines[0] = "NEON//SCOPE  $tag  (Windows x64)"
+    Set-Content -Path $notesPath -Value $notesLines -Encoding UTF8
+}
+
+$readmePath = Join-Path $root "README.md"
+$readmeText = Get-Content $readmePath -Raw -Encoding UTF8
+# Only the badge and the "build number" table row are current-version claims.
+# Other mentions (screenshot build, based-on, license history) are historical
+# facts and must not be rewritten.
+$readmeText = [regex]::Replace($readmeText, 'canary-V[0-9.]+_+Alpha_+Canary_+[0-9]+_+[0-9]+', "canary-$tagBadge")
+$readmeText = [regex]::Replace($readmeText, '(\| 构建号 \| `)V[0-9.]+_Alpha_Canary_[0-9]+_[0-9]+(`)', "`${1}$tag`${2}")
+Set-Content -Path $readmePath -Value $readmeText -Encoding UTF8 -NoNewline
+Write-Host "  version synced: $tag" -ForegroundColor Yellow
+
 Copy-Item (Join-Path $root "EXE使用说明.txt") (Join-Path $dist "使用说明.txt") -Force
 Copy-Item (Join-Path $root "LICENSE") $dist -Force
 Copy-Item (Join-Path $root "NOTICE") $dist -Force
