@@ -2,6 +2,17 @@
 
 本文件自 `V0.1.3_1110_alpha_canary` 起维护。
 
+## V0.1.4_Alpha_Canary_1202_13 — 2026-12-02
+
+### 新增
+
+- **插件可在属性检查器里注入面板**：新增 `context.registerInspectorSection({ id, label, code, mount })`。
+  - 面板挂在「模块信息」下面，选中模块时出现，取消选中自动清空。
+  - `mount(envelope)` 拿到一个空 `<div>` 直接塞 DOM，并可调用 `modules()`（模块快照）、`selected()`（当前选中 id）、`updateModule(id, patch)`、`toast()`、`refresh()`。
+  - `updateModule` 只放行外观与几何（`x` / `y` / `w` / `h` / `opacity` / `bgOpacity` / `chartOpacity` / `rotation` / `color` / `hidden`），越界值钳制到舞台范围，其余字段忽略。
+  - 面板抛错只在面板内显示错误文本，不影响其它面板与本体。
+  - 这是「模块组管理」这类插件的前置能力，`PLUGIN_SPEC.md` 已补 `InspectorSectionSpec` 一节。
+
 ## V0.1.4_Alpha_Canary_1202_12 — 2026-12-02
 
 ### 新增

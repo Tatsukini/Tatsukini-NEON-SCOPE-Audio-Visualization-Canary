@@ -122,6 +122,8 @@ interface PluginContext {
   version: { app: string; channel: string; api: number };
   plugin: { id: string; name: string; version: string };
   registerModule(spec: ModuleSpec): void;
+  /** 在属性检查器里注入一个面板（板块），选中模块时显示。 */
+  registerInspectorSection(spec: InspectorSectionSpec): void;
   log(...args: unknown[]): void;
   toast(message: string, tone?: 'info' | 'success' | 'error'): void;
 
@@ -330,8 +332,30 @@ context.registerModule({
 | `onPointer` | function | 编辑模式下的鼠标交互回调，见 5.5 |
 | `draw` | function | Canvas2D 绘制函数 |
 
-### 绘制函数
+### InspectorSectionSpec（属性检查器面板）
 
+```js
+context.registerInspectorSection({
+  id: 'groups',            // 插件内唯一
+  label: '模块组管理',      // 面板标题
+  code: 'GROUPS',          // 右侧小字角标
+  mount(envelope) {
+    // envelope.container 是一个空的 <div>，直接往里塞 DOM
+    // envelope.modules()      → 模块快照数组
+    // envelope.selected()     → 当前选中模块 id
+    // envelope.updateModule(id, patch) → 改模块外观与几何，返回是否成功
+    // envelope.toast(message, tone)
+    // envelope.refresh()      → 重新挂载所有插件面板
+  },
+});
+```
+
+- 面板只在**选中模块时**显示，取消选中会清空。
+- 重新选模块、刷新、插件重载都会重新 `mount`，所以面板内部状态请自己存在 `context.storage` 里，不要依赖 DOM。
+- `updateModule(id, patch)` 只放行外观与几何字段：`x` / `y` / `w` / `h` / `opacity` / `bgOpacity` / `chartOpacity` / `rotation` / `color` / `hidden`，越界值会被钳制到舞台范围内，其余字段一律忽略。
+- `mount` 抛错时面板会显示错误文本，不影响其它面板。
+
+### 绘制函数
 ```js
 draw(ctx, mod, body, frame, state, env)
 ```

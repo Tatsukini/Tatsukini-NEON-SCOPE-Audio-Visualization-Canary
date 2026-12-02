@@ -520,6 +520,7 @@ class NeonScopeApp {
     this._autoSaveBusy = false;
     this._autoSaveSignature = '';
     this._pluginRuntimes = new Map();
+    this._pluginSections = new Map();
     this.audio = new AudioEngine();
     this.sfx = new Sfx();
     this._loadPersisted();
@@ -1025,7 +1026,7 @@ class NeonScopeApp {
       chartOpacity: $('#chartOpacity'), chartOpacityOut: $('#chartOpacityOut'),
       rotation: $('#rotation'), rotationOut: $('#rotationOut'),
       layerUpBtn: $('#layerUpBtn'), layerDownBtn: $('#layerDownBtn'), duplicateBtn: $('#duplicateBtn'),
-      moduleAbout: $('#moduleAbout'), previewQuality: $('#previewQuality'), exportPresetLabel: $('#exportPresetLabel'),
+      moduleAbout: $('#moduleAbout'), pluginInspectorSections: $('#pluginInspectorSections'), previewQuality: $('#previewQuality'), exportPresetLabel: $('#exportPresetLabel'),
       openExportBtn: $('#openExportBtn'), autoSave: $('#autoSave'),
       autoSaveIntervalInput: $('#autoSaveIntervalInput'), restoreAutosaveToggle: $('#restoreAutosaveToggle'),
       sfxToggle: $('#sfxToggle'), sfxVolume: $('#sfxVolume'), sfxVolumeOut: $('#sfxVolumeOut'),
@@ -4512,6 +4513,89 @@ class NeonScopeApp {
     return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
+  /** 插件通过 updateModule 改模块的外观与几何（只放行安全字段）。 */
+  _pluginUpdateModule(id, patch = {}) {
+    const mod = (this.state.modules || []).find((m) => m && m.id === id);
+    if (!mod) return false;
+    const num = (value, min, max, fallback) => {
+      const n = Number(value);
+      return Number.isFinite(n) ? clamp(n, min, max) : fallback;
+    };
+    if (patch.x !== undefined) mod.x = Math.round(num(patch.x, 0, STAGE_W - mod.w, mod.x));
+    if (patch.y !== undefined) mod.y = Math.round(num(patch.y, 0, STAGE_H - mod.h, mod.y));
+    if (patch.w !== undefined) mod.w = Math.round(num(patch.w, 100, STAGE_W - mod.x, mod.w));
+    if (patch.h !== undefined) mod.h = Math.round(num(patch.h, 60, STAGE_H - mod.y, mod.h));
+    if (patch.opacity !== undefined) mod.opacity = clamp(num(patch.opacity, 0, 1, mod.opacity ?? 1), 0, 1);
+    if (patch.bgOpacity !== undefined) mod.bgOpacity = clamp(num(patch.bgOpacity, 0, 1, mod.bgOpacity ?? 1), 0, 1);
+    if (patch.chartOpacity !== undefined) mod.chartOpacity = clamp(num(patch.chartOpacity, 0, 1, mod.chartOpacity ?? 1), 0, 1);
+    if (patch.rotation !== undefined) mod.rotation = clamp(num(patch.rotation, -180, 180, mod.rotation || 0), -180, 180);
+    if (typeof patch.color === 'string') {
+      mod.color = isHexColor(patch.color) ? normalizeHexInput(patch.color, '#FF4F8B') : null;
+    }
+    if (patch.hidden !== undefined) {
+      mod.hidden = !!patch.hidden;
+      this._renderLibrary();
+    }
+    this.visualizer?.syncOverlay();
+    if (this.state.selectedId === mod.id) {
+      this._syncGeometryFields(mod);
+      this._syncModuleColorFields(mod);
+    }
+    this._persist();
+    return true;
+  }
+
+  /** 渲染插件注入到属性检查器里的面板。 */
+  _renderPluginInspectorSections() {
+    const host = this.dom.pluginInspectorSections;
+    if (!host) return;
+    const mod = this._selected();
+    if (!mod || !this._pluginSections.size) {
+      host.innerHTML = '';
+      return;
+    }
+    host.innerHTML = '';
+    for (const [pluginId, sections] of this._pluginSections) {
+      if (!this._pluginRuntimes.has(pluginId)) continue;
+      for (const section of sections) {
+        const wrap = document.createElement('div');
+        wrap.className = 'inspector-section plugin-inspector-section';
+        wrap.dataset.pluginSection = `${pluginId}:${section.id}`;
+        const head = document.createElement('div');
+        head.className = 'section-head';
+        const title = document.createElement('span');
+        title.textContent = section.label;
+        const code = document.createElement('em');
+        code.textContent = section.code;
+        head.append(title, code);
+        const body = document.createElement('div');
+        body.className = 'plugin-section-body';
+        wrap.append(head, body);
+        host.appendChild(wrap);
+        try {
+          section.mount({
+            pluginId,
+            container: body,
+            modules: () => (this.state.modules || []).map((item) => ({
+              id: item.id, type: item.type, title: item.title || '',
+              x: item.x, y: item.y, w: item.w, h: item.h,
+              opacity: item.opacity ?? 1, bgOpacity: item.bgOpacity ?? 1,
+              chartOpacity: item.chartOpacity ?? 1, rotation: item.rotation || 0,
+              color: item.color || null, hidden: !!item.hidden,
+            })),
+            selected: () => mod.id,
+            updateModule: (id, patch) => this._pluginUpdateModule(id, patch),
+            toast: (message, tone) => this._toast(String(message), tone || 'info', 3200),
+            refresh: () => this._renderPluginInspectorSections(),
+          });
+        } catch (err) {
+          body.textContent = `面板渲染失败：${err.message}`;
+          console.warn('[NEON//SCOPE] Plugin section failed:', pluginId, section.id, err);
+        }
+      }
+    }
+  }
+
   _renderPluginManager() {
     if (!this.dom.pluginList) return;
     const records = this._pluginRecords();
@@ -5012,6 +5096,7 @@ class NeonScopeApp {
       try { module = await import(url); } finally { URL.revokeObjectURL(url); }
       if (typeof module.activate !== 'function') throw new Error('插件必须导出 activate(context)');
       const pending = [];
+      const pendingSections = [];
       const pluginId = record.id;
       const runtime = { deactivate: null, types: [], settingsSchema: [] };
       const emitSettings = (key, value) => {
@@ -5027,6 +5112,16 @@ class NeonScopeApp {
         version: { app: APP_VERSION_TAG, channel: APP_CHANNEL_KIND, api: 2 },
         plugin: { id: pluginId, name: record.name, version: record.version },
         registerModule: (spec) => pending.push(spec),
+        /** 在属性检查器里注入一个插件面板（板块）。 */
+        registerInspectorSection: (spec) => {
+          if (!spec || typeof spec.mount !== 'function') return;
+          pendingSections.push({
+            id: String(spec.id || `section-${pendingSections.length + 1}`).slice(0, 48),
+            label: String(spec.label || '插件面板').slice(0, 32),
+            code: String(spec.code || 'PLUGIN').slice(0, 24),
+            mount: spec.mount,
+          });
+        },
         log: (...args) => console.log(`[plugin:${pluginId}]`, ...args),
         toast: (message, tone = 'info') => this._toast(String(message), tone, 3000),
         settings: {
@@ -5180,7 +5275,11 @@ class NeonScopeApp {
 
       runtime.deactivate = typeof module.deactivate === 'function' ? module.deactivate : null;
       runtime.types = registered;
+      runtime.sections = pendingSections;
       this._pluginRuntimes.set(record.id, runtime);
+      if (pendingSections.length) this._pluginSections.set(record.id, pendingSections);
+      else this._pluginSections.delete(record.id);
+      this._renderPluginInspectorSections();
       record._deactivate = runtime.deactivate;
       record._modules = registered;
       record.moduleCount = registered.length;
@@ -8698,6 +8797,7 @@ class NeonScopeApp {
       d.selectionBadge.textContent = 'NO SELECTION';
       d.selectionBadge.title = '';
       d.selectionBadge.classList.remove('active');
+      this._renderPluginInspectorSections();
       this.visualizer.updateSelectionClasses();
       return;
     }
@@ -8733,6 +8833,7 @@ class NeonScopeApp {
     this._syncModuleColorFields(mod);
     this._syncModuleOptions(mod);
     d.moduleAbout.textContent = def.about;
+    this._renderPluginInspectorSections();
     this.visualizer.updateSelectionClasses();
   }
 
