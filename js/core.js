@@ -1,7 +1,7 @@
 ﻿// Copyright (C) 2026 Tatsukini
 export const APP_VERSION = '0.1.4';
 export const APP_CHANNEL = 'Alpha_Canary';
-export const APP_BUILD = '1202_27';
+export const APP_BUILD = '1202_28';
 // 自用 / dev 构建自带插件管理器；发布给用户的包由 build-native.ps1 -ForDistribution
 // 把它改成 false，程序本体不再带管理器，改由设置页下载。
 export const APP_ADDON_MANAGER_BUNDLED = true;
@@ -629,6 +629,15 @@ export const DEFAULT_SETTINGS = {
   scanlines: true,
   sfx: true,
   sfxVolume: 55,
+  // 常驻特效：设置里开一次，整段画面持续带这个效果，不必挂动画动作。
+  chromaShake: false,
+  chromaShakeAmount: 40,
+  chromaShakeDirection: 0,
+  chromaShakeJitter: 45,
+  chromaShakeTear: 25,
+  chromaShakeNoise: 18,
+  chromaShakeScan: 30,
+  chromaShakeBorder: 20,
   snap: true,
   editing: true,
   autoSave: true,

@@ -1038,6 +1038,9 @@ class NeonScopeApp {
       openExportBtn: $('#openExportBtn'), autoSave: $('#autoSave'),
       autoSaveIntervalInput: $('#autoSaveIntervalInput'), restoreAutosaveToggle: $('#restoreAutosaveToggle'),
       sfxToggle: $('#sfxToggle'), sfxVolume: $('#sfxVolume'), sfxVolumeOut: $('#sfxVolumeOut'),
+      chromaShakeToggle: $('#chromaShakeToggle'), chromaShakeAmount: $('#chromaShakeAmount'),
+      chromaShakeAmountOut: $('#chromaShakeAmountOut'), chromaShakeDirection: $('#chromaShakeDirection'),
+      chromaShakeDirectionOut: $('#chromaShakeDirectionOut'),
       exportModal: $('#exportModal'), exportSetup: $('#exportSetup'), exportProgress: $('#exportProgress'),
       startExportBtn: $('#startExportBtn'), cancelExportBtn: $('#cancelExportBtn'), qualityGrid: $('#qualityGrid'),
       fpsSeg: $('#fpsSeg'), formatSeg: $('#formatSeg'), bitrateSelect: $('#bitrateSelect'), rangeSelect: $('#rangeSelect'),
@@ -1747,6 +1750,21 @@ class NeonScopeApp {
       this._persist();
     });
     d.sfxVolume?.addEventListener('change', () => this.sfx.play('success'));
+    d.chromaShakeToggle?.addEventListener('change', () => {
+      this.state.settings.chromaShake = d.chromaShakeToggle.checked;
+      this.visualizer?.syncOverlay?.();
+      this._persist();
+    });
+    d.chromaShakeAmount?.addEventListener('input', () => {
+      this.state.settings.chromaShakeAmount = clamp(Number(d.chromaShakeAmount.value) || 0, 0, 100);
+      d.chromaShakeAmountOut.textContent = String(this.state.settings.chromaShakeAmount);
+      this._persist();
+    });
+    d.chromaShakeDirection?.addEventListener('input', () => {
+      this.state.settings.chromaShakeDirection = clamp(Number(d.chromaShakeDirection.value) || 0, -180, 180);
+      d.chromaShakeDirectionOut.textContent = `${this.state.settings.chromaShakeDirection}°`;
+      this._persist();
+    });
     d.autoSave.addEventListener('change', () => {
       this.state.settings.autoSave = d.autoSave.checked;
       if (d.autoSave.checked) {
@@ -10918,6 +10936,11 @@ class NeonScopeApp {
     if (d.sfxToggle) d.sfxToggle.checked = s.sfx !== false;
     if (d.sfxVolume) d.sfxVolume.value = String(s.sfxVolume ?? 55);
     if (d.sfxVolumeOut) d.sfxVolumeOut.textContent = `${s.sfxVolume ?? 55}%`;
+    if (d.chromaShakeToggle) d.chromaShakeToggle.checked = s.chromaShake === true;
+    if (d.chromaShakeAmount) d.chromaShakeAmount.value = String(s.chromaShakeAmount ?? 40);
+    if (d.chromaShakeAmountOut) d.chromaShakeAmountOut.textContent = String(s.chromaShakeAmount ?? 40);
+    if (d.chromaShakeDirection) d.chromaShakeDirection.value = String(s.chromaShakeDirection ?? 0);
+    if (d.chromaShakeDirectionOut) d.chromaShakeDirectionOut.textContent = `${s.chromaShakeDirection ?? 0}°`;
     d.autoSave.checked = s.autoSave;
     if (d.autoSaveIntervalInput) d.autoSaveIntervalInput.value = String(s.autoSaveInterval ?? 360);
     if (d.restoreAutosaveToggle) d.restoreAutosaveToggle.checked = s.restoreAutosave === true;

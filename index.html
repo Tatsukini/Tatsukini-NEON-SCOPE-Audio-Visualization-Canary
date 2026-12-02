@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
@@ -973,6 +973,19 @@
               <span class="eyebrow">MOTION</span>
               <h3>背景与导出动效</h3>
               <p>为图片背景加入电影感动效，并控制导出视频的渐入、渐出和节拍闪光。</p>
+            </div>
+            <div class="setting-block">
+              <div class="setting-block-head"><span data-i18n="settings.block.chroma">色差震动（常驻）</span><em>CHROMA SHAKE</em></div>
+              <label class="check-row"><input type="checkbox" id="chromaShakeToggle" /><span>整段画面持续叠加色差震动</span></label>
+              <div class="field-row">
+                <label class="field-label">强度 <output id="chromaShakeAmountOut">40</output></label>
+                <input id="chromaShakeAmount" type="range" min="0" max="100" step="1" value="40" />
+              </div>
+              <div class="field-row">
+                <label class="field-label">方向 <output id="chromaShakeDirectionOut">0°</output></label>
+                <input id="chromaShakeDirection" type="range" min="-180" max="180" step="5" value="0" />
+              </div>
+              <p class="section-help">开启后每帧都作用，不用再在动画里挂「特效 → 色差震动」。动画动作里的同名特效仍可单独打点，两者叠加。</p>
             </div>
             <div class="setting-block">
               <div class="setting-block-head"><span data-i18n="settings.block.previewFps">预览帧率</span><em>PREVIEW PERFORMANCE</em></div>

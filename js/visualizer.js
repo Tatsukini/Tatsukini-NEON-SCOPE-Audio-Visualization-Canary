@@ -1,4 +1,4 @@
-﻿// Copyright (C) 2026 Tatsukini
+// Copyright (C) 2026 Tatsukini
 import { STAGE_W, STAGE_H, clamp, formatTC, formatShortTime, mixHex, withAlpha, automationValueAt, resolveThemeColors, hexAlpha, isHexColor, MODULE_DEFS } from './core.js';
 import { BackgroundRenderer } from './background.js';
 import { drawVisualModule } from './modules.js';
@@ -688,6 +688,8 @@ export class Visualizer {
     this._drawOverlayEffects(ctx, w, h, frame, s);
     this._drawInfoCard(ctx, w, h);
     this._drawAnimationCues(ctx, w, h, frame);
+    // 常驻特效：设置里打开「色差震动」后每帧都作用，不必再挂动画动作。
+    if (s.chromaShake) this._drawPersistentChromaShake(ctx, w, h, frame, s);
     this._drawMotionOverlay(ctx, w, h, frame, s);
 
     if (this.exportMode && s.watermark) this._drawWatermark(ctx, w, h, frame);
@@ -1056,6 +1058,23 @@ export class Visualizer {
    * 色差震动：红 / 青通道分离位移 + 撕裂 + 噪点 + 扫描线 + 边框抖动。
    * 所有参数都能通过关键帧动画驱动。
    */
+  /** 设置里的常驻「色差震动」：复用动画动作那套绘制，参数来自设置。 */
+  _drawPersistentChromaShake(ctx, w, h, frame, s) {
+    const cue = {
+      params: {
+        amount: s.chromaShakeAmount ?? 40,
+        direction: s.chromaShakeDirection ?? 0,
+        jitter: s.chromaShakeJitter ?? 45,
+        tear: s.chromaShakeTear ?? 25,
+        noise: s.chromaShakeNoise ?? 18,
+        scan: s.chromaShakeScan ?? 30,
+        border: s.chromaShakeBorder ?? 20,
+        sensitivity: 100,
+      },
+    };
+    this._drawChromaShake(ctx, w, h, cue, frame, (prop, fallback) => fallback, 1);
+  }
+
   _drawChromaShake(ctx, w, h, cue, frame, auto, alpha) {
     const p = cue.params || {};
     const num = (prop, fallback, min, max) => clamp(Number(auto(prop, p[prop] ?? fallback)) || 0, min, max);
