@@ -310,6 +310,7 @@ export class VideoExporter {
     let pending = [];
     let pendingBytes = 0;
     let sent = 0;
+    const inflight = [];
     const flush = async () => {
       if (!pending.length) return;
       const blob = new Blob(pending, { type: 'application/octet-stream' });
@@ -340,7 +341,12 @@ export class VideoExporter {
           pending.push(image.data);
           pendingBytes += image.data.byteLength;
           sent += 1;
-          if (pending.length >= perChunk || pendingBytes >= chunkTarget) await flush();
+          if (pending.length >= perChunk || pendingBytes >= chunkTarget) {
+            // 不在抓帧循环里死等上传：把请求丢出去，最多同时挂 2 个，
+            // 否则每次上传都会卡住主线程，画面就一走一顿（周期 = 一个分块）。
+            inflight.push(flush());
+            if (inflight.length >= 2) await inflight.shift();
+          }
         }
         const mediaTime = sent / fps;
         this.onProgress({
@@ -352,6 +358,7 @@ export class VideoExporter {
         });
       }
       await flush();
+      await Promise.all(inflight);
     } catch (err) {
       this.engine.stop();
       this.visualizer.setExportMode(false);
