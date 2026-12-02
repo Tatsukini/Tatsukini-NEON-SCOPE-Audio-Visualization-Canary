@@ -61,7 +61,7 @@ Tatsukini-Neon-Example/
 | --- | --- | --- |
 | `name` | string | 必须匹配 `Tatsukini-Neon-*` |
 | `version` | string | 语义化版本 |
-| `apiVersion` | number | 当前只能是 `1` |
+| `apiVersion` | number | `1`（基础）或 `2`（可用 `audio` / `stage` / `project` / `theme` / `ui` / `draw` / `files` 等扩展接口） |
 | `entry` | string | 入口文件，相对于插件根目录 |
 
 可选字段：`id`、`description`、`author`、`license`、`repository`、`permissions`、`keywords`。

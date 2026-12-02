@@ -4586,7 +4586,7 @@ class NeonScopeApp {
 
   _validatePluginManifest(manifest, fallbackName) {
     if (!manifest || typeof manifest !== 'object') throw new Error('缺少 plugin.json');
-    if (Number(manifest.apiVersion) !== 1) throw new Error('仅支持 apiVersion: 1');
+    if (Number(manifest.apiVersion) !== 1 && Number(manifest.apiVersion) !== 2) throw new Error('仅支持 apiVersion: 1 或 2');
     const name = manifest.name || fallbackName;
     if (!this._validPluginName(name)) throw new Error(`插件名必须以 ${PLUGIN_PREFIX} 开头`);
     const entry = String(manifest.entry || 'index.js');
