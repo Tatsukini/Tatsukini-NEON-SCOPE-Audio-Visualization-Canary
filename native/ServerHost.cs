@@ -332,7 +332,7 @@ internal sealed class ServerHost : IAsyncDisposable
         {
             try
             {
-                var target = AutosavePath;
+                var target = ResolveAutosavePath(request);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 var temp = target + ".tmp";
                 await using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
@@ -350,11 +350,12 @@ internal sealed class ServerHost : IAsyncDisposable
             }
         }).DisableAntiforgery();
 
-        app.MapDelete("/api/autosave", () =>
+        app.MapDelete("/api/autosave", (HttpRequest request) =>
         {
             try
             {
-                if (File.Exists(AutosavePath)) File.Delete(AutosavePath);
+                var target = ResolveAutosavePath(request);
+                if (File.Exists(target)) File.Delete(target);
                 return Results.Json(new { ok = true });
             }
             catch (Exception ex)
@@ -387,6 +388,29 @@ internal sealed class ServerHost : IAsyncDisposable
 
     private static readonly HashSet<string> ArchiveExtensions = new(StringComparer.OrdinalIgnoreCase) { ".neon" };
     private static string AutosavePath => Path.Combine(AppPaths.Root, "Autosave", "autosave.NEON");
+
+    /// <summary>
+    /// 自动存档位置跟随设置里的「存档位置」：带 ?folder= 且目录存在时写进那个目录，
+    /// 否则退回程序数据目录下的 Autosave。
+    /// </summary>
+    private static string ResolveAutosavePath(HttpRequest request)
+    {
+        try
+        {
+            var folder = request.Query["folder"].ToString();
+            if (!string.IsNullOrWhiteSpace(folder))
+            {
+                folder = folder.Trim();
+                if (Path.IsPathFullyQualified(folder) && Directory.Exists(folder))
+                    return Path.Combine(folder, "autosave.NEON");
+            }
+        }
+        catch (Exception ex)
+        {
+            AppPaths.Log("Autosave folder resolve failed: " + ex.Message);
+        }
+        return AutosavePath;
+    }
     private static readonly HashSet<string> AudioExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".mp3", ".wav", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".wma", ".aif", ".aiff",
@@ -459,7 +483,7 @@ internal sealed class ServerHost : IAsyncDisposable
 
     private static async Task ServeAutosaveAsync(HttpContext context)
     {
-        var path = AutosavePath;
+        var path = ResolveAutosavePath(context.Request);
         if (!File.Exists(path))
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;

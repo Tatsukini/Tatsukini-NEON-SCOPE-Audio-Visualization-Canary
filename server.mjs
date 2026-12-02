@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Tatsukini
 import http from 'node:http';
 import dns from 'node:dns/promises';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream, statSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, stat, statfs, readdir, rename } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
@@ -317,24 +317,43 @@ const AUDIO_EXTS = new Set(['.mp3', '.wav', '.flac', '.ogg', '.oga', '.opus', '.
 const AUTOSAVE_DIR = path.join(ROOT, 'Autosave');
 const AUTOSAVE_FILE = path.join(AUTOSAVE_DIR, 'autosave.NEON');
 
+/**
+ * 自动存档位置跟随设置里的「存档位置」：带 ?folder= 时写进那个目录，
+ * 不带时退回应用根目录下的 Autosave。
+ */
+function resolveAutosaveFile(req) {
+  let folder = '';
+  try {
+    folder = (new URL(req.url, 'http://localhost').searchParams.get('folder') || '').trim();
+  } catch { /* ignore malformed url */ }
+  if (!folder || !path.isAbsolute(folder)) return AUTOSAVE_FILE;
+  try {
+    if (!statSync(folder).isDirectory()) return AUTOSAVE_FILE;
+  } catch {
+    return AUTOSAVE_FILE;
+  }
+  return path.join(folder, 'autosave.NEON');
+}
+
 async function handleAutosave(req, res) {
+  const target = resolveAutosaveFile(req);
   if (req.method === 'GET') {
     try {
-      const info = await stat(AUTOSAVE_FILE);
+      const info = await stat(target);
       res.writeHead(200, {
         'Content-Type': 'application/zip',
         'Content-Length': info.size,
         'X-File-Name': 'autosave.NEON',
         'Cache-Control': 'no-store',
       });
-      createReadStream(AUTOSAVE_FILE).pipe(res);
+      createReadStream(target).pipe(res);
     } catch {
       sendJson(res, 404, { error: 'not found' });
     }
     return;
   }
   if (req.method === 'DELETE') {
-    await rm(AUTOSAVE_FILE, { force: true });
+    await rm(target, { force: true });
     sendJson(res, 200, { ok: true });
     return;
   }
@@ -342,12 +361,12 @@ async function handleAutosave(req, res) {
     sendJson(res, 405, { error: 'Method not allowed' });
     return;
   }
-  await mkdir(AUTOSAVE_DIR, { recursive: true });
-  const temp = `${AUTOSAVE_FILE}.tmp`;
+  await mkdir(path.dirname(target), { recursive: true });
+  const temp = `${target}.tmp`;
   await pipeline(req, createWriteStream(temp));
-  await rm(AUTOSAVE_FILE, { force: true });
-  await rename(temp, AUTOSAVE_FILE);
-  sendJson(res, 200, { ok: true, path: AUTOSAVE_FILE });
+  await rm(target, { force: true });
+  await rename(temp, target);
+  sendJson(res, 200, { ok: true, path: target });
 }
 
 async function handleListSaves(req, res) {

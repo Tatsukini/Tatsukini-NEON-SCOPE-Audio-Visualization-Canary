@@ -117,8 +117,9 @@ export async function deactivate() {
 
 ```ts
 interface PluginContext {
-  apiVersion: 1;
+  apiVersion: 2;
   app: 'NEON//SCOPE';
+  version: { app: string; channel: string; api: number };
   plugin: { id: string; name: string; version: string };
   registerModule(spec: ModuleSpec): void;
   log(...args: unknown[]): void;
@@ -161,8 +162,76 @@ interface PluginContext {
 
   clipboard: { writeText(text: string): Promise<void> }; // clipboard 权限
   openExternal(url: string): void;                       // openExternal 权限
+
+  // ── 音频分析（只读，无需权限）────────────────────────────────────
+  audio: {
+    frame(): AnalysisFrame | null;   // 上一帧完整分析结果
+    readonly time: number;
+    readonly duration: number;
+    readonly playing: boolean;
+    readonly hasAudio: boolean;
+    readonly bpm: number;
+    readonly beatPhase: number;      // 0–1，拍内相位
+    level(): { rmsL; rmsR; peakL; peakR; low; mid; high; energy; centroid } | null;
+    spectrum(bars?: number): Float32Array;  // 4–512 段归一化频谱
+    waveform(): Float32Array;               // 时域 -1…1
+  };
+
+  // ── 舞台（只读）──────────────────────────────────────────────────
+  stage: {
+    readonly width: number;   // 逻辑舞台宽，固定 1920
+    readonly height: number;  // 逻辑舞台高，固定 1080
+    readonly fps: number;
+    readonly exporting: boolean;
+    readonly editing: boolean;
+  };
+
+  // ── 工程快照（只读副本，改它不会影响工程）────────────────────────
+  project: {
+    modules(): Array<{ id; type; title; x; y; w; h; hidden; opacity; rotation }>;
+    selected(): ({ id; type; title; x; y; w; h }) | null;
+    info(): Record<string, unknown>;
+    midi(): ({ files; tracks; notes; duration; bpm }) | null;
+    animation(): Array<{ id; type; time; duration }>;
+  };
+
+  theme: {
+    get(): { bg: string; window: string; text: string; chart: string };
+    readonly accent: string;
+  };
+
+  // ── 交互 ─────────────────────────────────────────────────────────
+  ui: {
+    confirm(message: string, options?: { title?: string; confirmText?: string; cancelText?: string }): Promise<boolean>;
+    setEditing(value: boolean): void;
+    seek(seconds: number): void;
+  };
+
+  // ── 绘制小工具（与内置模块同一套实现）────────────────────────────
+  draw: {
+    roundRect(ctx, x, y, w, h, r?): void;
+    spacedText(ctx, text, x, y, spacing?, align?): number;
+    fitCanvasText(ctx, text, maxWidth, startSize?, minSize?, font?): number;
+    withAlpha(hex: string, alpha: number): string;
+    rgba(hex: string, alpha?: number): string;
+    mixHex(a: string, b: string, t: number): string;
+    lighten(hex: string, amount?: number): string;
+    darken(hex: string, amount?: number): string;
+    clamp(v: number, a: number, b: number): number;
+    lerp(a: number, b: number, t: number): number;
+    hexToRgb(hex: string): { r: number; g: number; b: number };
+    luminance(hex: string): number;
+  };
+
+  files: {
+    pick(options?: { accept?: string; multiple?: boolean }): Promise<File[]>;
+    readText(file: File): Promise<string>;
+    readBytes(file: File): Promise<ArrayBuffer>;
+  };
 }
 ```
+
+> `apiVersion` 2 起新增 `version` / `audio` / `stage` / `project` / `theme` / `ui` / `draw` / `files`。只写 `apiVersion: 1` 的插件照常加载，这些字段对它是附加能力。
 
 ### 5.1 插件设置
 

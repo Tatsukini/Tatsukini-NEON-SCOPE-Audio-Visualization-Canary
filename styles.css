@@ -1001,6 +1001,14 @@ body[data-ui-theme="catbot"] .autosave-track { background: rgba(36,29,60,.1); }
 .shortcut-key-btn:hover { color: var(--accent); border-color: rgba(var(--accent-rgb), .35); }
 .shortcut-key-btn.listening { color: #190910; background: var(--accent); border-color: var(--accent); animation: listenPulse 1s infinite; }
 .shortcut-key-btn.conflict { border-color: rgba(255,100,110,.5); color: #ff8793; }
+.shortcut-fixed-head { margin: 16px 0 6px; padding: 0 10px; font: 7px var(--mono); letter-spacing: .14em; color: #5c4a56; text-transform: uppercase; }
+.shortcut-row-fixed { opacity: .82; }
+.shortcut-key-static {
+  height: 27px; padding: 0 8px; border: 1px dashed rgba(255,255,255,.1); border-radius: 4px;
+  background: rgba(255,255,255,.015); color: #8d7683;
+  font: 8px var(--mono); letter-spacing: .02em;
+  display: flex; align-items: center; justify-content: center; text-align: center;
+}
 @keyframes listenPulse { 50% { opacity: .6; } }
 .shortcut-conflict { font: 7px var(--mono); color: #ff7d8a; text-align: right; margin-top: 4px; }
 .shortcut-empty { padding: 40px 20px; text-align: center; font-size: 9px; color: #6b5865; }

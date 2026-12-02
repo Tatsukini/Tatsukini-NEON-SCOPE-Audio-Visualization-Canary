@@ -1186,6 +1186,7 @@ export class Visualizer {
         midi: this.state.midi,
         midiMerged: this.state.midiMerged,
         midiLayers: this.state.midiLayers,
+        midiBus: this.state.midiBus,
         modules: this.state.modules,
         drumBoard: this.state.drumBoard,
         timeSignature: resolveTimeSignature(this.state.info, this.state.midiMerged || this.state.midi),

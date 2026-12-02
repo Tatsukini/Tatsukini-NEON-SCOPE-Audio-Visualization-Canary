@@ -2784,13 +2784,17 @@ function projectTempo(env, midi, frame) {
 
 function busTrackPalette(env) {
   const master = (env.modules || []).find((m) => m.type === 'pianoRoll' && m.options?.midiMaster)
-    || (env.modules || []).find((m) => m.type === 'pianoRoll');
+    || (env.modules || []).find((m) => m.type === 'pianoRoll')
+    || null;
+  // 总线设置独立于舞台：没有 MIDI 3D 模块时用工程级总线（env.midiBus），
+  // 这样删掉卷帘模块后轨道配色与统一颜色依然生效。
+  const bus = (master && master.options) || env.midiBus || {};
   const fallback = [env.settings?.accent || '#ff4f8b', SCHEME_COLORS[1], SCHEME_COLORS[3], SCHEME_COLORS[2], '#b9ff8a', '#ff8a6b'];
-  const colors = Array.isArray(master?.options?.trackColors) ? master.options.trackColors : [];
-  const all = master?.options?.allTrackColor === true;
-  const global = isHexColor(master?.options?.globalTrackColor) ? master.options.globalTrackColor : '#ffc46b';
-  const mutes = Array.isArray(master?.options?.trackMutes) ? master.options.trackMutes : [];
-  const solos = Array.isArray(master?.options?.trackSolos) ? master.options.trackSolos : [];
+  const colors = Array.isArray(bus.trackColors) ? bus.trackColors : [];
+  const all = bus.allTrackColor === true;
+  const global = isHexColor(bus.globalTrackColor) ? bus.globalTrackColor : '#ffc46b';
+  const mutes = Array.isArray(bus.trackMutes) ? bus.trackMutes : [];
+  const solos = Array.isArray(bus.trackSolos) ? bus.trackSolos : [];
   const soloActive = solos.some(Boolean);
   return {
     color: (index) => all ? global : (isHexColor(colors[index]) ? colors[index] : fallback[index % fallback.length]),
@@ -2854,7 +2858,8 @@ function drawFlPlaylist(ctx, mod, body, frame, st, env) {
     });
   }
 
-  const cacheKey = `${bars}|${barSec.toFixed(4)}|${trackCount}`;
+  // M / S 会改变参与绘制的轨道集合，缓存必须跟着变，否则色块会串行。
+  const cacheKey = `${bars}|${barSec.toFixed(4)}|${trackCount}|${tracks.map((t) => t.index).join(',')}`;
   if (st.midiRef !== midi || st.cacheKey !== cacheKey) {
     st.midiRef = midi;
     st.cacheKey = cacheKey;

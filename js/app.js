@@ -3,7 +3,7 @@ import {
   STAGE_W, STAGE_H, MODULE_DEFS, MODULE_ORDER, DEFAULT_SETTINGS,
   EXPORT_QUALITIES, LAYOUT_PRESETS, makeStudioLayout, makeScopeLayout, makeMinimalLayout,
   createModule, uid, hexToRgb, rgbToHex, mixHex, resolveThemeColors, luminance, normalizeHexInput, clamp, formatTime, formatTC,
-  isHexColor, hexAlpha, withAlpha, SCHEME_COLORS,
+  isHexColor, hexAlpha, withAlpha, SCHEME_COLORS, roundRect, spacedText, fitCanvasText, rgba, lighten, darken, lerp,
   AUTOMATION_PROPERTIES, automationValueAt,
   formatShortTime, humanBytes, safeRead, safeStore, safeParse, debounce,
   APP_VERSION, APP_CHANNEL, APP_BUILD, APP_CHANNEL_KIND, APP_VERSION_TAG, APP_RELEASE_REPO,
@@ -130,6 +130,9 @@ const SHORTCUT_ACTIONS = [
   { id: 'nudge_down', label: '微调：向下', code: 'NUDGE', group: '编辑', default: 'ArrowDown' },
   { id: 'focus', label: '专注预览模式', code: 'FOCUS', group: '窗口', default: 'KeyF' },
   { id: 'open_settings', label: '打开设置', code: 'SETTINGS', group: '窗口', default: 'Ctrl+Comma' },
+  { id: 'ui_scale_up', label: '界面放大 5%', code: 'UI ZOOM +', group: '窗口', default: 'Ctrl+Equal' },
+  { id: 'ui_scale_down', label: '界面缩小 5%', code: 'UI ZOOM -', group: '窗口', default: 'Ctrl+Minus' },
+  { id: 'ui_scale_reset', label: '界面缩放复位 100%', code: 'UI ZOOM 100', group: '窗口', default: 'Ctrl+Digit0' },
   { id: 'open_shortcuts', label: '快捷键映射表', code: 'KEY MAP', group: '窗口', default: 'F1' },
   { id: 'open_help', label: '工作台指南', code: 'HELP', group: '窗口', default: 'F2' },
   { id: 'toggle_timeline', label: '显示 / 收起时间轴', code: 'TIMELINE', group: '窗口', default: 'KeyT' },
@@ -139,6 +142,20 @@ const SHORTCUT_ACTIONS = [
   { id: 'reset_panels', label: '恢复默认面板布局', code: 'RESET LAYOUT', group: '窗口', default: 'Ctrl+Shift+KeyR' },
 ];
 const DEFAULT_KEYBINDS = Object.fromEntries(SHORTCUT_ACTIONS.map((action) => [action.id, action.default]));
+
+/**
+ * 固定快捷键：直接绑死在交互逻辑里，不参与重绑定。
+ * 键位映射表把它们单独列出来，避免"代码里能用、表里查不到"。
+ */
+const FIXED_SHORTCUTS = [
+  { keys: 'Esc', label: '关闭当前弹窗 / 退出专注预览 / 取消模块选择' },
+  { keys: 'Ctrl + Y', label: '重做动画编辑（Ctrl + Shift + Z 之外的等价键）' },
+  { keys: 'Ctrl + 滚轮', label: '界面缩放（时间轴面板内为时间轴缩放）' },
+  { keys: 'Delete / Num .', label: '关键帧编辑器内删除所选关键帧' },
+  { keys: 'Esc / Tab', label: '快捷键录制时取消录制' },
+  { keys: 'Ctrl + Shift + 左键', label: 'MIDI 轨道行内删除该轨道' },
+  { keys: '↑ ↓ / Shift + 拖动', label: '模块拖动时按住 Shift 关闭吸附微调' },
+];
 
 function normalizeKeybinds(raw) {
   const kb = { ...DEFAULT_KEYBINDS };
@@ -439,6 +456,9 @@ class NeonScopeApp {
       settings: { ...DEFAULT_SETTINGS },
       midi: null,
       midiLayers: [],
+      // 总线设置独立于舞台上的 MIDI 3D 模块：删掉卷帘模块后，轨道配色、
+      // M/S、深度与统一颜色仍然保留并可继续配置。
+      midiBus: {},
       preset: 'studio',
       info: { title: '', artist: '', composer: '', album: '', genre: '', bpm: '', trackNo: '', cover: '', show: false, timeSignature: '', key: '' },
       drumBoard: { tracks: [], initialized: false },
@@ -1111,6 +1131,8 @@ class NeonScopeApp {
       // importing MIDI or adding a piano roll brings the bus back.
       if (this.state.modules.some((m) => m.type === 'pianoRoll')) this._ensureMidiMaster();
     }
+    // 旧工程没有工程级总线时，从舞台主模块迁移一份，之后删掉模块也不丢配色。
+    this._mirrorBusToProject();
     if (data.info && typeof data.info === 'object') {
       const info = data.info;
       this.state.info = {
@@ -1133,19 +1155,33 @@ class NeonScopeApp {
         initialized: !!data.drumBoard.initialized,
       };
     }
+    if (data.midiBus && typeof data.midiBus === 'object') {
+      const bus = {};
+      for (const key of ['trackColors', 'trackDepths', 'trackMutes', 'trackSolos', 'trackOrder',
+        'allTrackColor', 'globalTrackColor', 'midiOffset']) {
+        if (data.midiBus[key] !== undefined) bus[key] = data.midiBus[key];
+      }
+      this.state.midiBus = bus;
+    }
     if (Array.isArray(data.animationCues)) {
       this.state.animationCues = data.animationCues
         .filter((cue) => cue && typeof cue === 'object')
         .slice(0, 80)
-        .map((cue) => ({
-          id: typeof cue.id === 'string' ? cue.id : uid('cue'),
-          time: clamp(Number(cue.time) || 0, 0, 36000),
-          duration: clamp(Number(cue.duration) || 1, 0.1, 60),
-          type: ['flash', 'text', 'subtitle', 'tint', 'fade', 'effect', 'mash', 'color', 'bpm', 'genre', 'intro', 'batch'].includes(cue.type) ? cue.type : 'flash',
-          value: typeof cue.value === 'string' ? cue.value.slice(0, 200) : '',
-          params: cue.params && typeof cue.params === 'object' ? cue.params : {},
-          keys: cue.keys && typeof cue.keys === 'object' ? cue.keys : {},
-        }));
+        .map((cue) => {
+          const type = ['flash', 'text', 'subtitle', 'tint', 'fade', 'effect', 'mash', 'color', 'bpm', 'genre', 'intro', 'batch', 'modfx'].includes(cue.type) ? cue.type : 'flash';
+          return {
+            id: typeof cue.id === 'string' ? cue.id : uid('cue'),
+            time: clamp(Number(cue.time) || 0, 0, 36000),
+            // 模块动作的 0 秒持续表示"从该时间点起常驻"，其余动作最短 0.1 秒。
+            duration: type === 'modfx'
+              ? clamp(Number(cue.duration) || 0, 0, 36000)
+              : clamp(Number(cue.duration) || 1, 0.1, 60),
+            type,
+            value: typeof cue.value === 'string' ? cue.value.slice(0, 200) : '',
+            params: cue.params && typeof cue.params === 'object' ? cue.params : {},
+            keys: cue.keys && typeof cue.keys === 'object' ? cue.keys : {},
+          };
+        });
       for (const cue of this.state.animationCues) {
         if (cue.type !== 'text' && cue.type !== 'subtitle') continue;
         const p = cue.params;
@@ -1389,13 +1425,6 @@ class NeonScopeApp {
       const step = e.deltaY < 0 ? 5 : -5;
       this._setUiScale((this.state.settings.uiScale || 100) + step, { silent: true });
     }, { passive: false });
-    window.addEventListener('keydown', (e) => {
-      if (!e.ctrlKey || e.altKey || e.metaKey) return;
-      if (!['+', '=', '-', '_', '0'].includes(e.key)) return;
-      e.preventDefault();
-      if (e.key === '0') this._setUiScale(100, { silent: true });
-      else this._setUiScale((this.state.settings.uiScale || 100) + (e.key === '+' || e.key === '=' ? 5 : -5), { silent: true });
-    });
     d.playBtn.addEventListener('click', () => this._togglePlay());
     d.startPlayBtn.addEventListener('click', () => this._togglePlay());
     d.stopBtn.addEventListener('click', () => {
@@ -1846,25 +1875,25 @@ class NeonScopeApp {
       const midi = (this.state.midiLayers || []).find((layer) => layer.id === mod.options?.midiId) || this.state.midi;
       const deleteTrack = e.target.closest('[data-midi-delete]');
       if (deleteTrack) {
-        this._deleteMidiTrack(mod, midi, Number(deleteTrack.dataset.midiDelete));
+        this._deleteMidiTrack(midi, Number(deleteTrack.dataset.midiDelete));
         return;
       }
       if (e.ctrlKey && e.shiftKey && !e.target.closest('input, button, select')) {
         const row = e.target.closest('[data-midi-track]');
         if (row) {
-          this._deleteMidiTrack(mod, midi, Number(row.dataset.midiTrack));
+          this._deleteMidiTrack(midi, Number(row.dataset.midiTrack));
           return;
         }
       }
       const up = e.target.closest('[data-midi-up]');
       if (up) {
-        this._moveMidiTrack(mod, midi, Number(up.dataset.midiUp), -1);
+        this._moveMidiTrack(midi, Number(up.dataset.midiUp), -1);
         this._syncModuleOptions(mod);
         return;
       }
       const down = e.target.closest('[data-midi-down]');
       if (down) {
-        this._moveMidiTrack(mod, midi, Number(down.dataset.midiDown), 1);
+        this._moveMidiTrack(midi, Number(down.dataset.midiDown), 1);
         this._syncModuleOptions(mod);
         return;
       }
@@ -1874,6 +1903,7 @@ class NeonScopeApp {
         const mutes = Array.isArray(mod.options?.trackMutes) ? mod.options.trackMutes.slice() : [];
         mutes[index] = !mutes[index];
         mod.options = { ...(mod.options || {}), trackMutes: mutes };
+        this._mirrorBusToProject();
         mute.classList.toggle('active', mutes[index]);
         mute.classList.toggle('mute', mutes[index]);
         this._persist();
@@ -3868,6 +3898,7 @@ class NeonScopeApp {
         info: this.state.info,
         midi: this.state.midi,
         midiLayers: this.state.midiLayers,
+        midiBus: this.state.midiBus,
         drumBoard: this.state.drumBoard,
         animationCues: this.state.animationCues,
         exportSettings: this.exportSettings,
@@ -4903,8 +4934,9 @@ class NeonScopeApp {
         }
       };
       const context = {
-        apiVersion: 1,
+        apiVersion: 2,
         app: 'NEON//SCOPE',
+        version: { app: APP_VERSION_TAG, channel: APP_CHANNEL_KIND, api: 2 },
         plugin: { id: pluginId, name: record.name, version: record.version },
         registerModule: (spec) => pending.push(spec),
         log: (...args) => console.log(`[plugin:${pluginId}]`, ...args),
@@ -4938,6 +4970,99 @@ class NeonScopeApp {
             this._requirePluginPermission(record, 'clipboard', 'clipboard.writeText');
             await navigator.clipboard.writeText(String(text ?? ''));
           },
+        },
+
+        // ── 音频分析（只读，无需权限）──────────────────────────────────
+        audio: {
+          frame: () => this.audio._lastFrame || null,
+          get time() { return this.audio.getTime() || 0; },
+          get duration() { return Number(this.audio.duration) || 0; },
+          get playing() { return !!this.audio.playing; },
+          get hasAudio() { return !!this.audio.hasAudio; },
+          get bpm() { return Number(this.audio._lastFrame?.bpm) || 0; },
+          get beatPhase() { return Number(this.audio._lastFrame?.beatPhase) || 0; },
+          level: () => {
+            const f = this.audio._lastFrame;
+            return f ? {
+              rmsL: f.rmsL, rmsR: f.rmsR, peakL: f.peakL, peakR: f.peakR,
+              low: f.low, mid: f.mid, high: f.high, energy: f.energy, centroid: f.centroid,
+            } : null;
+          },
+          spectrum: (bars = 64) => {
+            const size = clamp(Math.round(Number(bars) || 64), 4, 512);
+            const out = new Float32Array(size);
+            try { this.audio.getMiniSpectrum(out, size); } catch { /* silent */ }
+            return out;
+          },
+          waveform: () => this.audio._lastFrame?.tdL || new Float32Array(0),
+        },
+
+        // ── 舞台与工程（只读）──────────────────────────────────────────
+        stage: {
+          get width() { return STAGE_W; },
+          get height() { return STAGE_H; },
+          get fps() { return Number(this.visualizer?.fps) || 0; },
+          get exporting() { return !!this.state.exporting; },
+          get editing() { return !!this.state.settings.editing; },
+        },
+        project: {
+          modules: () => (this.state.modules || []).map((mod) => ({
+            id: mod.id, type: mod.type, title: mod.title || '',
+            x: mod.x, y: mod.y, w: mod.w, h: mod.h,
+            hidden: !!mod.hidden, opacity: mod.opacity ?? 1,
+            rotation: mod.rotation || 0,
+          })),
+          selected: () => {
+            const mod = this._selected();
+            return mod ? { id: mod.id, type: mod.type, title: mod.title || '', x: mod.x, y: mod.y, w: mod.w, h: mod.h } : null;
+          },
+          info: () => ({ ...(this.state.info || {}) }),
+          midi: () => {
+            const midi = this.state.midiMerged || this.state.midi;
+            return midi ? {
+              files: (this.state.midiLayers || []).length,
+              tracks: Number(midi.trackCount) || 0,
+              notes: Number(midi.noteCount) || 0,
+              duration: Number(midi.duration) || 0,
+              bpm: Number(midi.bpm) || 0,
+            } : null;
+          },
+          animation: () => (this.state.animationCues || []).map((cue) => ({
+            id: cue.id, type: cue.type, time: cue.time, duration: cue.duration,
+          })),
+        },
+        theme: {
+          get: () => this._resolveThemeColors(),
+          get accent() { return this.state.settings.accent; },
+        },
+        ui: {
+          confirm: (message, options = {}) => this._showConfirm(String(message), {
+            title: options.title || '确认操作',
+            confirmText: options.confirmText || '确认',
+            cancelText: options.cancelText || '取消',
+          }),
+          setEditing: (value) => this._setEditing(!!value),
+          seek: (seconds) => this.audio.seek(clamp(Number(seconds) || 0, 0, Number(this.audio.duration) || 0)),
+        },
+        draw: {
+          roundRect, spacedText, fitCanvasText, withAlpha, rgba, mixHex, lighten, darken,
+          clamp, lerp, hexToRgb, luminance,
+        },
+        files: {
+          pick: ({ accept = '', multiple = false } = {}) => new Promise((resolve) => {
+            const input = document.createElement('input');
+            input.type = 'file';
+            if (accept) input.accept = String(accept);
+            input.multiple = !!multiple;
+            input.style.display = 'none';
+            document.body.appendChild(input);
+            const done = (result) => { input.remove(); resolve(result); };
+            input.addEventListener('change', () => done(Array.from(input.files || [])), { once: true });
+            input.addEventListener('cancel', () => done([]), { once: true });
+            input.click();
+          }),
+          readText: (file) => (typeof file?.text === 'function' ? file.text() : Promise.reject(new Error('readText 需要 File 对象'))),
+          readBytes: (file) => (typeof file?.arrayBuffer === 'function' ? file.arrayBuffer() : Promise.reject(new Error('readBytes 需要 File 对象'))),
         },
       };
       await module.activate(context);
@@ -7267,6 +7392,11 @@ class NeonScopeApp {
     if (!action && e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.code === 'KeyY') {
       action = { id: 'anim_redo' };
     }
+    // Ctrl + + / Ctrl + _ 在带上 Shift 后是同一个物理键，按缩放处理。
+    if (!action && e.ctrlKey && !e.altKey && !e.metaKey && e.shiftKey) {
+      if (e.code === 'Equal') action = { id: 'ui_scale_up' };
+      else if (e.code === 'Minus') action = { id: 'ui_scale_down' };
+    }
     if (!action) return;
     if (e.repeat && !action.id.startsWith('nudge_')) return;
     e.preventDefault();
@@ -7338,6 +7468,9 @@ class NeonScopeApp {
       }
       case 'focus': this._toggleFocus(); break;
       case 'open_settings': this._openSettings(); break;
+      case 'ui_scale_up': this._setUiScale((this.state.settings.uiScale || 100) + 5, { silent: true }); break;
+      case 'ui_scale_down': this._setUiScale((this.state.settings.uiScale || 100) - 5, { silent: true }); break;
+      case 'ui_scale_reset': this._setUiScale(100, { silent: true }); break;
       case 'open_shortcuts': this._openShortcuts(); break;
       case 'open_help': this._openModal('help'); break;
       case 'toggle_timeline': this._applyTimelineOpen(!(this.state.settings.timelineOpen !== false)); break;
@@ -7384,6 +7517,14 @@ class NeonScopeApp {
       this.dom.shortcutList.innerHTML = '<div class="shortcut-empty">没有匹配的功能</div>';
       return;
     }
+    const fixed = query
+      ? FIXED_SHORTCUTS.filter((item) => `${item.keys} ${item.label}`.toLowerCase().includes(query))
+      : FIXED_SHORTCUTS;
+    const fixedHtml = fixed.length ? `<div class="shortcut-fixed-head">固定快捷键 · 不可重绑定</div>
+      ${fixed.map((item) => `<div class="shortcut-row shortcut-row-fixed">
+        <div class="shortcut-row-main"><strong>${item.label}</strong><span>FIXED</span></div>
+        <span class="shortcut-key-static">${item.keys}</span>
+      </div>`).join('')}` : '';
     this.dom.shortcutList.innerHTML = rows.map((action) => {
       const listening = this._keyCapture === action.id;
       return `
@@ -7393,7 +7534,7 @@ class NeonScopeApp {
             ${listening ? '按下新键位…' : bindingLabel(this.keybinds[action.id])}
           </button>
         </div>`;
-    }).join('');
+    }).join('') + fixedHtml;
   }
 
   _beginKeyCapture(actionId) {
@@ -7892,7 +8033,7 @@ class NeonScopeApp {
     try {
       const { bytes } = await this._buildArchivePackage();
       if (this._isNative) {
-        const response = await fetch('/api/autosave', {
+        const response = await fetch(`/api/autosave${this._autosaveQuery()}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/zip' },
           body: bytes,
@@ -7995,10 +8136,16 @@ class NeonScopeApp {
     return ok;
   }
 
+  /** 自动存档跟随「存档位置」设置；空值或相对路径时由服务端退回默认目录。 */
+  _autosaveQuery() {
+    const folder = String(this.state.settings.savePath || '').trim();
+    return folder ? `?folder=${encodeURIComponent(folder)}` : '';
+  }
+
   async _restoreAutosaveArchive() {
     try {
       if (this._isNative) {
-        const response = await fetch('/api/autosave', { cache: 'no-store' });
+        const response = await fetch(`/api/autosave${this._autosaveQuery()}`, { cache: 'no-store' });
         if (!response.ok) return false;
         const buffer = await response.arrayBuffer();
         if (buffer.byteLength <= 1024) return false;
@@ -8586,7 +8733,7 @@ class NeonScopeApp {
     const mutes = Array.isArray(mod.options?.trackMutes) ? mod.options.trackMutes : [];
     const solos = Array.isArray(mod.options?.trackSolos) ? mod.options.trackSolos : [];
     const defaultDepth = Number(this._moduleOptionValue(mod, { key: 'trackDepth', default: 275 })) || 0;
-    const order = this._midiTrackOrder(mod, midi);
+    const order = this._midiTrackOrder(midi);
     return `<div class="midi-track-options"><div class="midi-track-head"><span>轨道 / TRACKS</span><em>顺序控制纵深 · 上远下近</em></div>
       <div class="midi-track-list">${order.slice(0, 16).map((trackIndex, orderIndex) => {
         const track = tracks[trackIndex] || { name: `Track ${trackIndex + 1}` };
@@ -8612,6 +8759,58 @@ class NeonScopeApp {
     return this.state.modules.find((m) => m.type === 'pianoRoll' && m.options?.midiMaster)
       || this.state.modules.find((m) => m.type === 'pianoRoll')
       || null;
+  }
+
+  /**
+   * 总线设置的读写入口。舞台上有 MIDI 3D 主模块时以模块参数为准，
+   * 没有时退回工程级总线（state.midiBus），这样删掉卷帘模块后轨道配色、
+   * M/S、深度与统一颜色都不会丢。
+   */
+  _midiBusOptions() {
+    const mod = this._midiMasterModule();
+    if (mod) {
+      if (!mod.options || typeof mod.options !== 'object') mod.options = {};
+      return mod.options;
+    }
+    if (!this.state.midiBus || typeof this.state.midiBus !== 'object') this.state.midiBus = {};
+    return this.state.midiBus;
+  }
+
+  _midiBusId() {
+    return this._midiMasterModule()?.id || 'midi-bus';
+  }
+
+  /** 写一个总线参数，同时同步到工程级总线，保证拆掉模块也不丢。 */
+  _setBusOption(key, value) {
+    const options = this._midiBusOptions();
+    options[key] = value;
+    if (!this.state.midiBus || typeof this.state.midiBus !== 'object') this.state.midiBus = {};
+    this.state.midiBus[key] = value;
+    this._persist();
+    return options;
+  }
+
+  /** 把舞台主模块上的总线参数镜像到工程级总线。 */
+  _mirrorBusToProject() {
+    const mod = this._midiMasterModule();
+    if (!mod?.options) return;
+    if (!this.state.midiBus || typeof this.state.midiBus !== 'object') this.state.midiBus = {};
+    for (const key of ['trackColors', 'trackDepths', 'trackMutes', 'trackSolos', 'trackOrder',
+      'allTrackColor', 'globalTrackColor', 'midiOffset']) {
+      if (mod.options[key] !== undefined) this.state.midiBus[key] = mod.options[key];
+    }
+  }
+
+  /** 新建 MIDI 3D 模块时把工程级总线设置带过去。 */
+  _seedMidiBusFromProject() {
+    const mod = this._midiMasterModule();
+    if (!mod) return;
+    const bus = this.state.midiBus;
+    if (!bus || typeof bus !== 'object') return;
+    mod.options = { ...(mod.options || {}) };
+    for (const [key, value] of Object.entries(bus)) {
+      if (mod.options[key] === undefined) mod.options[key] = value;
+    }
   }
 
   _rebuildMidiMerged() {
@@ -8684,20 +8883,24 @@ class NeonScopeApp {
     if (!layer) return;
     const midi = this.state.midiMerged || this._rebuildMidiMerged();
     const removed = (midi.tracks || []).filter((track) => track.layerId === layerId).map((track) => track.index);
-    const mod = this._midiMasterModule();
-    if (mod?.options && removed.length) {
+    const busOptions = this._midiBusOptions();
+    if (busOptions && removed.length) {
       const drop = (array) => {
         if (!Array.isArray(array)) return array;
         return array.filter((_, index) => index < removed[0] || index > removed[removed.length - 1]);
       };
-      mod.options.trackColors = drop(mod.options.trackColors);
-      mod.options.trackDepths = drop(mod.options.trackDepths);
-      mod.options.trackMutes = drop(mod.options.trackMutes);
-      mod.options.trackSolos = drop(mod.options.trackSolos);
-      if (Array.isArray(mod.options.trackOrder)) {
-        mod.options.trackOrder = mod.options.trackOrder
+      busOptions.trackColors = drop(busOptions.trackColors);
+      busOptions.trackDepths = drop(busOptions.trackDepths);
+      busOptions.trackMutes = drop(busOptions.trackMutes);
+      busOptions.trackSolos = drop(busOptions.trackSolos);
+      if (Array.isArray(busOptions.trackOrder)) {
+        busOptions.trackOrder = busOptions.trackOrder
           .filter((value) => !removed.includes(value))
           .map((value) => value - removed.filter((index) => index < value).length);
+      }
+      if (!this.state.midiBus || typeof this.state.midiBus !== 'object') this.state.midiBus = {};
+      for (const key of ['trackColors', 'trackDepths', 'trackMutes', 'trackSolos', 'trackOrder']) {
+        if (busOptions[key] !== undefined) this.state.midiBus[key] = busOptions[key];
       }
     }
     this.state.midiLayers = layers.filter((item) => item !== layer);
@@ -8778,6 +8981,7 @@ class NeonScopeApp {
     }
     this.state.selectedId = master.id;
     this.visualizer?.syncOverlay();
+    this._seedMidiBusFromProject();
     return master;
   }
 
@@ -8786,11 +8990,12 @@ class NeonScopeApp {
       && (m.options?.midiId === layer.id || m.id === layer.moduleId)) || null;
   }
 
-  _midiTrackOrder(mod, midi) {
+  _midiTrackOrder(midi) {
+    const options = this._midiBusOptions();
     const count = Math.max(0, Number(midi?.trackCount) || 0);
     const order = [];
     const seen = new Set();
-    for (const value of (Array.isArray(mod.options?.trackOrder) ? mod.options.trackOrder : [])) {
+    for (const value of (Array.isArray(options?.trackOrder) ? options.trackOrder : [])) {
       const index = Number(value);
       if (Number.isInteger(index) && index >= 0 && index < count && !seen.has(index)) {
         seen.add(index);
@@ -8803,18 +9008,17 @@ class NeonScopeApp {
     return order;
   }
 
-  _moveMidiTrack(mod, midi, trackIndex, delta) {
-    const order = this._midiTrackOrder(mod, midi);
+  _moveMidiTrack(midi, trackIndex, delta) {
+    const order = this._midiTrackOrder(midi);
     const position = order.indexOf(trackIndex);
     const target = clamp(position + delta, 0, order.length - 1);
     if (position < 0 || target === position) return;
     order.splice(position, 1);
     order.splice(target, 0, trackIndex);
-    mod.options = { ...(mod.options || {}), trackOrder: order };
-    this._persist();
+    this._setBusOption('trackOrder', order);
   }
 
-  _deleteMidiTrack(mod, midi, trackIndex) {
+  _deleteMidiTrack(midi, trackIndex) {
     const info = midi?.tracks?.[trackIndex];
     if (!info) return;
     const layer = (this.state.midiLayers || []).find((item) => item.id === info.layerId);
@@ -8837,19 +9041,25 @@ class NeonScopeApp {
       if (trackIndex < array.length) array.splice(trackIndex, 1);
       return array;
     };
-    if (mod?.options) {
-      drop(mod.options.trackColors);
-      drop(mod.options.trackDepths);
-      drop(mod.options.trackMutes);
-      drop(mod.options.trackSolos);
-      if (Array.isArray(mod.options.trackOrder)) {
-        mod.options.trackOrder = mod.options.trackOrder
+    const busOptions = this._midiBusOptions();
+    if (busOptions) {
+      drop(busOptions.trackColors);
+      drop(busOptions.trackDepths);
+      drop(busOptions.trackMutes);
+      drop(busOptions.trackSolos);
+      if (Array.isArray(busOptions.trackOrder)) {
+        busOptions.trackOrder = busOptions.trackOrder
           .filter((value) => value !== trackIndex)
           .map((value) => value > trackIndex ? value - 1 : value);
       }
+      if (!this.state.midiBus || typeof this.state.midiBus !== 'object') this.state.midiBus = {};
+      for (const key of ['trackColors', 'trackDepths', 'trackMutes', 'trackSolos', 'trackOrder']) {
+        if (busOptions[key] !== undefined) this.state.midiBus[key] = busOptions[key];
+      }
     }
     this._rebuildMidiMerged();
-    if (this.state.selectedId === mod.id) this._syncSelectionUI(mod.id);
+    const selected = this._midiMasterModule();
+    if (selected && this.state.selectedId === selected.id) this._syncSelectionUI(selected.id);
     this._renderMidiBus();
     this._persist();
     this._toast(`已删除 MIDI 轨道 · ${info.trackName || info.name || trackIndex + 1}${emptyLayer ? '（该 MIDI 已没有轨道，已从列表移除）' : ''}`, 'info', 2600);
@@ -8866,9 +9076,11 @@ class NeonScopeApp {
       return;
     }
     const mod = this._midiMasterModule();
-    if (!mod) {
-      // The 3D module is optional: without it the bus is read-only but still
-      // shows exactly which files and tracks the project is carrying.
+    if (mod && !mod.options?.midiMaster) mod.options = { ...(mod.options || {}), midiMaster: true };
+    const busId = mod?.id || 'midi-bus';
+    const options = this._midiBusOptions();
+    // 舞台没有 MIDI 3D 模块时总线依然完整可用，只是顶部多一行提示与建模块入口。
+    const notice = mod ? '' : (() => {
       const files = layers.map((layer, index) => {
         const names = (layer.trackNames || []).map((name) => escape(name)).join(' / ');
         return `<div class="midi-bus-file">
@@ -8878,15 +9090,10 @@ class NeonScopeApp {
           <button type="button" class="midi-bus-file-remove" data-bus-file-remove="${escape(layer.id)}" title="移除此 MIDI 文件（只影响工程，不删除磁盘文件）">×</button>
         </div>`;
       }).join('');
-      this.dom.midiBusList.innerHTML = `<div class="midi-bus-empty">MIDI 3D 模块已被删除，MIDI 数据仍然保留。当前工程实际载入：<strong>${layers.length} 个文件 · ${midi.trackCount} 条轨道 · ${midi.noteCount || 0} 个音符</strong>。
-        <div class="midi-bus-actions"><button type="button" class="mini-action" data-bus-create>创建 MIDI 3D 模块</button><button type="button" class="mini-action" data-bus-clear>清空全部 MIDI</button></div>
-        创建后即可在这里管理轨道颜色与深度；也可以从「模块库 → MIDI 钢琴卷帘」添加。</div>
+      return `<div class="midi-bus-empty">舞台还没有 MIDI 3D 模块，但轨道配色与总线设置照常保留。当前工程实际载入：<strong>${layers.length} 个文件 · ${midi.trackCount} 条轨道 · ${midi.noteCount || 0} 个音符</strong>。
+        <div class="midi-bus-actions"><button type="button" class="mini-action" data-bus-create>在舞台创建 MIDI 3D 模块</button><button type="button" class="mini-action" data-bus-clear>清空全部 MIDI</button></div></div>
         <div class="midi-bus-files">${files}</div>`;
-      return;
-    }
-    if (!mod.options?.midiMaster) mod.options = { ...(mod.options || {}), midiMaster: true };
-    const busId = mod.id;
-    const options = mod.options || {};
+    })();
     const value = (key, fallback) => options[key] === undefined || options[key] === null || options[key] === '' ? fallback : options[key];
     const palette = [this.state.settings.accent || '#ff4f8b', SCHEME_COLORS[1], SCHEME_COLORS[3], SCHEME_COLORS[2], '#b9ff8a', '#ff8a6b'];
     const fonts = [['Bahnschrift', 'Bahnschrift'], ['Segoe UI', 'Segoe UI'], ['Microsoft YaHei UI', '微软雅黑'], ['Georgia', 'Georgia'], ['Cascadia Code', 'Cascadia Code']];
@@ -8900,7 +9107,7 @@ class NeonScopeApp {
     const colorControl = (key, label) => `<label class="module-option-field module-option-color"><span>${label}</span><input type="color" data-bus-layer="${busId}" data-bus-key="${key}" ${this._colorInputAttrs(value(key, '#C7F8FF'))} /></label>`;
     const selectControl = (key, label, opts, fallback = opts[0]?.[0]) => `<label class="module-option-field"><span>${label}</span><select data-bus-layer="${busId}" data-bus-key="${key}">${opts.map(([v, t]) => `<option value="${v}" ${String(value(key, fallback)) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
     const rangeControl = (key, label, min, max, step, fallback, unit = '') => `<div class="field-row module-option-range"><label class="field-label">${label} <output data-bus-output="${busId}:${key}">${Math.round(Number(value(key, fallback)))}${unit}</output></label><input type="range" data-bus-layer="${busId}" data-bus-key="${key}" min="${min}" max="${max}" step="${step}" value="${value(key, fallback)}" /></div>`;
-    const order = this._midiTrackOrder(mod, midi);
+    const order = this._midiTrackOrder(midi);
     const trackRows = order.map((trackIndex, orderIndex) => {
       const track = midi.tracks[trackIndex] || { name: `Track ${trackIndex + 1}` };
       const color = isHexColor(colors[trackIndex]) ? colors[trackIndex] : palette[trackIndex % palette.length];
@@ -8921,12 +9128,12 @@ class NeonScopeApp {
     }).join('');
     const offset = Number(value('midiOffset', 0)) || 0;
     const offsetLabel = `${offset > 0 ? '+' : ''}${Math.round(offset)} ms`;
-    this.dom.midiBusList.innerHTML = `<div class="midi-bus-offset">
+    this.dom.midiBusList.innerHTML = `${notice}<div class="midi-bus-offset">
       <span>MIDI 偏移</span>
       <input type="range" data-bus-layer="${busId}" data-bus-key="midiOffset" min="-2000" max="2000" step="10" value="${offset}" />
       <output data-bus-output="${busId}:midiOffset">${offsetLabel}</output>
     </div><details class="midi-bus-layer" data-bus-card="${busId}" open>
-      <summary><span class="midi-bus-layer-name">MIDI 3D 合并层</span><em>${midi.noteCount || 0} NOTES · ${midi.trackCount} TRACKS · ${layers.length} FILES</em><button type="button" class="mini-action" data-bus-clear title="清空全部已导入的 MIDI">清空</button><button type="button" class="mini-action" data-bus-select="${busId}">定位</button></summary>
+      <summary><span class="midi-bus-layer-name">MIDI 3D 合并层</span><em>${midi.noteCount || 0} NOTES · ${midi.trackCount} TRACKS · ${layers.length} FILES</em><button type="button" class="mini-action" data-bus-clear title="清空全部已导入的 MIDI">清空</button>${mod ? `<button type="button" class="mini-action" data-bus-select="${busId}">定位</button>` : ''}</summary>
       <div class="midi-bus-grid">
         ${selectControl('noteStyle', '音符样式', [['rect', '长方形'], ['rounded', '圆角长方形']], 'rect')}
         ${checkbox('autoSpeed', '跟随 MIDI BPM')}
@@ -8963,28 +9170,25 @@ class NeonScopeApp {
     const list = this.dom.midiBusList;
     if (!list) return;
     list.addEventListener('input', (e) => {
-      const layerId = e.target.closest('[data-bus-layer]')?.dataset.busLayer;
-      const mod = this._busMidiModule(layerId);
-      if (!mod) return;
-      const busId = mod.id;
+      const options = this._midiBusOptions();
+      if (!options) return;
+      const busId = this._midiBusId();
       const colorIndex = e.target.closest('[data-bus-color]');
       if (colorIndex) {
         const index = Number(colorIndex.dataset.busColor);
-        const colors = Array.isArray(mod.options?.trackColors) ? mod.options.trackColors.slice() : [];
+        const colors = Array.isArray(options.trackColors) ? options.trackColors.slice() : [];
         colors[index] = colorIndex.dataset.color8 || colorIndex.value;
-        mod.options = { ...(mod.options || {}), trackColors: colors };
-        this._persist();
+        this._setBusOption('trackColors', colors);
         return;
       }
       const depthIndex = e.target.closest('[data-bus-depth]');
       if (depthIndex) {
         const index = Number(depthIndex.dataset.busDepth);
-        const depths = Array.isArray(mod.options?.trackDepths) ? mod.options.trackDepths.slice() : [];
+        const depths = Array.isArray(options.trackDepths) ? options.trackDepths.slice() : [];
         depths[index] = Number(depthIndex.value);
-        mod.options = { ...(mod.options || {}), trackDepths: depths };
+        this._setBusOption('trackDepths', depths);
         const output = list.querySelector(`[data-bus-depth-out="${busId}:${index}"]`);
         if (output) output.textContent = `${Math.round(depths[index])}`;
-        this._persist();
         return;
       }
       const key = e.target.closest('[data-bus-key]')?.dataset.busKey;
@@ -8994,7 +9198,7 @@ class NeonScopeApp {
       else if (e.target.type === 'range') value = Number(e.target.value);
       else if (e.target.type === 'color') value = normalizeHexInput(e.target.dataset.color8 || e.target.value, '#C7F8FF');
       else value = e.target.value;
-      mod.options = { ...(mod.options || {}), [key]: value };
+      this._setBusOption(key, value);
       if (e.target.type === 'range') {
         const output = list.querySelector(`[data-bus-output="${busId}:${key}"]`);
         if (output) {
@@ -9002,11 +9206,11 @@ class NeonScopeApp {
           else output.textContent = `${Math.round(value)}${key === 'titleSize' ? 'px' : key === 'speed' || key === 'trackDepth' ? '%' : ''}`;
         }
       }
-      this._persist();
     });
     list.addEventListener('click', (e) => {
       if (e.target.closest('[data-bus-create]')) {
         const master = this._ensureMidiMaster();
+        this._seedMidiBusFromProject();
         this._renderMidiBus();
         this._renderLibrary();
         this._syncSelectionUI(master.id);
@@ -9025,19 +9229,14 @@ class NeonScopeApp {
       }
       const deleteTrack = e.target.closest('[data-bus-delete]');
       if (deleteTrack) {
-        const mod = this._busMidiModule(deleteTrack.dataset.busLayer);
-        if (!mod) return;
-        this._deleteMidiTrack(mod, this.state.midiMerged, Number(deleteTrack.dataset.busDelete));
+        this._deleteMidiTrack(this.state.midiMerged, Number(deleteTrack.dataset.busDelete));
         return;
       }
       if (e.ctrlKey && e.shiftKey && !e.target.closest('input, button, select')) {
         const row = e.target.closest('[data-bus-track]');
         if (row) {
-          const mod = this._busMidiModule(row.closest('[data-bus-layer]')?.dataset.busLayer);
-          if (mod) {
-            this._deleteMidiTrack(mod, this.state.midiMerged, Number(row.dataset.busTrack));
-            return;
-          }
+          this._deleteMidiTrack(this.state.midiMerged, Number(row.dataset.busTrack));
+          return;
         }
       }
       const select = e.target.closest('[data-bus-select]');
@@ -9066,44 +9265,36 @@ class NeonScopeApp {
       }
       const up = e.target.closest('[data-bus-up]');
       if (up) {
-        const mod = this._busMidiModule(up.dataset.busLayer);
-        if (!mod) return;
-        this._moveMidiTrack(mod, this.state.midiMerged, Number(up.dataset.busUp), -1);
+        this._moveMidiTrack(this.state.midiMerged, Number(up.dataset.busUp), -1);
         this._renderMidiBus();
         return;
       }
       const down = e.target.closest('[data-bus-down]');
       if (down) {
-        const mod = this._busMidiModule(down.dataset.busLayer);
-        if (!mod) return;
-        this._moveMidiTrack(mod, this.state.midiMerged, Number(down.dataset.busDown), 1);
+        this._moveMidiTrack(this.state.midiMerged, Number(down.dataset.busDown), 1);
         this._renderMidiBus();
         return;
       }
       const mute = e.target.closest('[data-bus-mute]');
       if (mute) {
-        const mod = this._busMidiModule(mute.dataset.busLayer);
-        if (!mod) return;
+        const options = this._midiBusOptions();
         const index = Number(mute.dataset.busMute);
-        const mutes = Array.isArray(mod.options?.trackMutes) ? mod.options.trackMutes.slice() : [];
+        const mutes = Array.isArray(options.trackMutes) ? options.trackMutes.slice() : [];
         mutes[index] = !mutes[index];
-        mod.options = { ...(mod.options || {}), trackMutes: mutes };
+        this._setBusOption('trackMutes', mutes);
         mute.classList.toggle('active', mutes[index]);
         mute.classList.toggle('mute', mutes[index]);
-        this._persist();
         return;
       }
       const solo = e.target.closest('[data-bus-solo]');
       if (solo) {
-        const mod = this._busMidiModule(solo.dataset.busLayer);
-        if (!mod) return;
+        const options = this._midiBusOptions();
         const index = Number(solo.dataset.busSolo);
-        const solos = Array.isArray(mod.options?.trackSolos) ? mod.options.trackSolos.slice() : [];
+        const solos = Array.isArray(options.trackSolos) ? options.trackSolos.slice() : [];
         solos[index] = !solos[index];
-        mod.options = { ...(mod.options || {}), trackSolos: solos };
+        this._setBusOption('trackSolos', solos);
         solo.classList.toggle('active', solos[index]);
         solo.classList.toggle('solo', solos[index]);
-        this._persist();
       }
     });
   }
@@ -10906,7 +11097,7 @@ class NeonScopeApp {
     this._skipUnloadSave = true;
     try {
       if (this._isNative) {
-        await fetch('/api/autosave', { method: 'DELETE' });
+        await fetch(`/api/autosave${this._autosaveQuery()}`, { method: 'DELETE' });
       } else {
         await clearAutosaveArchive();
       }
@@ -10970,6 +11161,7 @@ class NeonScopeApp {
       exportSettings: this.exportSettings,
     };
     if (this.state.settings.autoSave) {
+      this._mirrorBusToProject();
       Object.assign(payload, {
         modules: this.state.modules,
         preset: this.state.preset,
@@ -10979,6 +11171,7 @@ class NeonScopeApp {
         info: this.state.info,
         midi: this.state.midi,
         midiLayers: (this.state.midiLayers || []).map(({ bytes, ...rest }) => rest),
+        midiBus: this.state.midiBus,
         drumBoard: this.state.drumBoard,
         animationCues: this.state.animationCues,
       });
