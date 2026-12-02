@@ -164,6 +164,15 @@ node server.mjs
 
 ---
 
+## 联系方式
+
+- 邮箱：arebilaitbrown@gmail.com
+- 爱发电：<https://afdian.com/a/tatsukini2333>
+- Bilibili：<https://space.bilibili.com/3546631108561311>
+- Issues：<https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization/issues>
+
+---
+
 ## 插件
 
 插件从 **设置 → 插件 → 从 GitHub 安装** 装，填仓库名即可（例如 `Tatsukini/Tatsukini-Neon-Text-Spectrum`）。插件规范见 [`PLUGIN_SPEC.md`](PLUGIN_SPEC.md)。

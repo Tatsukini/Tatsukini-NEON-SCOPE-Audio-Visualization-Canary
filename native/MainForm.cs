@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Tatsukini
+﻿// Copyright (C) 2026 Tatsukini
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -173,6 +173,7 @@ internal sealed class MainForm : Form
             UrlItem("Bilibili · 个人空间", "https://space.bilibili.com/3546631108561311"),
             UrlItem("GitHub Issues · 反馈问题", "https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization/issues"),
             UrlItem("项目仓库 · Canary", "https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary"),
+            UrlItem("邮箱 · arebilaitbrown@gmail.com", "mailto:arebilaitbrown@gmail.com"),
         });
         helpMenu.DropDownItems.AddRange(new ToolStripItem[]
         {

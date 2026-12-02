@@ -240,6 +240,156 @@ export class VideoExporter {
     this.onLog({ lines: [...this.clientLog, ...this.serverLog], done, error });
   }
 
+  /**
+   * HDR10 导出：不走 captureStream / MediaRecorder。
+   * 逐帧把画布抓成 PQ 编码的 RGBA16F，经 fetch 流式灌给本机 FFmpeg，
+   * 由 FFmpeg 编成 10 bit HEVC 并写入 HDR10 静态元数据。
+   */
+  async _startHdr({ width, height, fps, duration, filename, audioAsset = null, exposure = 1.85 }) {
+    const { HdrTap } = await import('./hdr.js');
+    const tap = new HdrTap(width, height);
+    if (!tap.ok) {
+      this.active = false;
+      throw new Error(`HDR10 不可用：${tap.error}`);
+    }
+    tap.exposure = exposure;
+    this._log(`[hdr] ${width}×${height} · ${fps} FPS · PQ 编码 · RGBA16F 读回`);
+
+    let audioId = null;
+    if (audioAsset?.bytes?.byteLength) {
+      try {
+        const res = await fetch('/api/hdr-audio', {
+          method: 'POST',
+          headers: { 'Content-Type': audioAsset.type || 'audio/mpeg' },
+          body: audioAsset.bytes,
+        });
+        if (res.ok) audioId = (await res.json()).id;
+      } catch { /* 音频可选 */ }
+    }
+
+    // 浏览器不支持流式 fetch 请求体，这里走「开会话 → 分块灌帧 → 收尾」三段式。
+    const startRes = await fetch('/api/hdr-start', {
+      method: 'POST',
+      headers: {
+        'X-HDR-Width': String(width),
+        'X-HDR-Height': String(height),
+        'X-HDR-Fps': String(fps),
+        'X-HDR-Crf': '18',
+        'X-HDR-Master-Nits': '1000',
+        'X-HDR-Max-Cll': '1000',
+        'X-HDR-Max-Fall': '400',
+        'X-Output-Name': `${sanitizeFilename(filename)}-hdr10`,
+      },
+    });
+    if (!startRes.ok) {
+      this.active = false;
+      throw new Error(`无法创建 HDR 会话：HTTP ${startRes.status}`);
+    }
+    const { id: jobId } = await startRes.json();
+    this._log(`[hdr] 会话 ${jobId} 已建立`);
+
+    this.visualizer.setExportMode(true, width, height, fps, fps);
+    await nextFrame();
+    await this.engine.resume();
+    this.engine.setLoop(false);
+    this.engine.stop();
+    this.engine.setPlaybackRate(1);
+
+    this.onProgress({ phase: 'recording', percent: 0, time: 0, duration, message: '正在录制 HDR10 帧…' });
+    await this.engine.play(0);
+
+    const frameCount = Math.max(1, Math.round(duration * fps));
+    const frameBytes = width * height * 8;
+    // 单块控制在 8 MB 上下，兼顾往返次数和内存。
+    const perChunk = Math.max(1, Math.floor(8 * 1024 * 1024 / frameBytes));
+    let pending = [];
+    let pendingBytes = 0;
+    let sent = 0;
+    const flush = async () => {
+      if (!pending.length) return;
+      const blob = new Blob(pending, { type: 'application/octet-stream' });
+      pending = [];
+      pendingBytes = 0;
+      const res = await fetch(`/api/hdr-chunk?id=${encodeURIComponent(jobId)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: blob,
+      });
+      if (!res.ok) {
+        let message = '';
+        try { message = (await res.json()).error || ''; } catch { /* 非 JSON */ }
+        throw new Error(message || `HDR 分块失败：HTTP ${res.status}`);
+      }
+    };
+
+    const startedWall = performance.now();
+    try {
+      while (sent < frameCount && !this.cancelled) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        const elapsed = (performance.now() - startedWall) / 1000;
+        const due = Math.min(frameCount, Math.ceil(elapsed * fps + 0.0001));
+        while (sent < due) {
+          const pixels = tap.capture(this.visualizer.canvas);
+          if (pixels) {
+            const copy = new Uint8Array(pixels.byteLength);
+            copy.set(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength));
+            pending.push(copy);
+            pendingBytes += copy.byteLength;
+            sent += 1;
+            if (pending.length >= perChunk || pendingBytes >= 8 * 1024 * 1024) await flush();
+          } else {
+            sent += 1;
+          }
+        }
+        const mediaTime = sent / fps;
+        this.onProgress({
+          phase: 'recording',
+          percent: Math.min(0.9, (mediaTime / duration) * 0.9),
+          time: mediaTime,
+          duration,
+          message: `HDR10 · ${formatSeconds(mediaTime)} / ${formatSeconds(duration)}`,
+        });
+      }
+      await flush();
+    } catch (err) {
+      this.engine.stop();
+      this.visualizer.setExportMode(false);
+      tap.destroy();
+      this.active = false;
+      throw err;
+    }
+
+    this.engine.stop();
+    this.visualizer.setExportMode(false);
+    tap.destroy();
+    if (this.cancelled) {
+      this.active = false;
+      return { cancelled: true };
+    }
+
+    this._log(`[hdr] 已提交 ${sent} 帧，等待 FFmpeg 编码…`);
+    this.onProgress({ phase: 'converting', percent: 0.94, time: duration, duration, message: '正在编码 HDR10（HEVC 10 bit）…' });
+    const headers = { 'X-HDR-Audio-Id': audioId || '' };
+    const response = await fetch(`/api/hdr-finish?id=${encodeURIComponent(jobId)}`, { method: 'POST', headers });
+    if (!response.ok) {
+      let message = '';
+      try { message = (await response.json()).error || ''; } catch { /* 非 JSON */ }
+      this.active = false;
+      throw new Error(message || `HDR10 编码失败：HTTP ${response.status}`);
+    }
+    const blob = await response.blob();
+    this.active = false;
+    this._log(`[hdr] 完成 · ${(blob.size / 1048576).toFixed(1)} MB · ${sent} 帧`);
+    this.onProgress({ phase: 'done', percent: 1, time: duration, duration, message: '导出完成' });
+    return {
+      blob,
+      filename: `${sanitizeFilename(filename)}-hdr10.mkv`,
+      note: 'HDR10 · HEVC 10 bit · PQ',
+      duration,
+      width,
+      height,
+    };
+  }
   async start({
     width = 1920, height = 1080, fps = 60,
     bitrateMbps = 24, format = 'webm', range = 'full',
@@ -249,9 +399,22 @@ export class VideoExporter {
     encoder = 'auto',
     ffmpegAvailable = true,
     audioSource = null,
+    hdr = false,
+    exposure = 1.85,
   } = {}) {
     if (this.active) throw new Error('已有导出任务在进行');
     if (!this.engine.hasAudio) throw new Error('没有可导出的音频');
+    if (hdr) {
+      this.active = true;
+      this.cancelled = false;
+      const hdrDuration = range && ['10', '30'].includes(String(range))
+        ? Math.min(Number(range), this.engine.duration || Number(range))
+        : (this.engine.duration || 0);
+      return this._startHdr({
+        width, height, fps, duration: hdrDuration, filename,
+        audioAsset: audioSource, exposure,
+      });
+    }
     if (typeof MediaRecorder === 'undefined') throw new Error('当前浏览器不支持 MediaRecorder 视频录制');
     if (document.hidden) throw new Error('窗口处于后台，画布不会输出帧。请保持 NEON//SCOPE 在前台后重试。');
     this.active = true;

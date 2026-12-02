@@ -616,6 +616,8 @@
               <input id="gopInput" type="number" min="0.5" max="10" step="0.5" value="2" />
             </label>
           </div>
+          <div class="export-adv-toggles"><label class="check-row"><input type="checkbox" id="hdrToggle" /><span>HDR10 导出（HEVC 10 bit · PQ · MKV）</span></label></div>
+          <p class="export-adv-note">HDR10 走独立管线：逐帧 PQ 编码 + 原生 FFmpeg 编 10 bit HEVC，写入 BT.2020 / SMPTE ST 2084 与静态元数据。画面源仍是 SDR 合成，做的是线性化 + 曝光扩展，亮度信息有限但不影响容器与元数据是标准 HDR10。</p>
           <p class="export-adv-note" id="encoderHint">硬件编码需要 FFmpeg 支持对应显卡（NVENC / AMF / QSV），不可用时会自动回退软件编码；VP8/VP9 仅支持软件编码。</p>
           <p class="export-adv-note">CRF 为「自动」且编码器为「自动」时优先使用浏览器直录；指定 CRF、容器或编码器时，会调用本机 FFmpeg 转码（需已安装 FFmpeg）。</p>
           </div>

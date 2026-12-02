@@ -500,7 +500,150 @@ async function handleAudioSource(req, res) {
   }
 }
 
+// HDR10 导出时先把源音频传上来，编码完再 mux 进 mkv。
+const hdrAudioFiles = new Map();
+async function handleHdrAudio(req, res) {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
+  const tmpRoot = path.join(ROOT, '.neon-scope-tmp');
+  await mkdir(path.join(tmpRoot, 'hdr-audio'), { recursive: true });
+  const id = `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  const target = path.join(tmpRoot, 'hdr-audio', `${id}.bin`);
+  await pipeline(req, createWriteStream(target));
+  hdrAudioFiles.set(id, { path: target, at: Date.now() });
+  const cutoff = Date.now() - 2 * 60 * 60 * 1000;
+  for (const [key, value] of hdrAudioFiles) {
+    if (value.at < cutoff) { hdrAudioFiles.delete(key); rm(value.path, { force: true }).catch(() => {}); }
+  }
+  sendJson(res, 200, { id, bytes: (await stat(target)).size });
+}
 /** HDR10：请求体是一路 RGBA16F 裸帧（rgba64le），直接灌进 FFmpeg 的 stdin。 */
+// 浏览器不支持流式 fetch 请求体（实测 ReadableStream 直接 Failed to fetch），
+// 所以 HDR 改成「开一个会话 → 分块灌帧 → 收尾」三段式，每块都是普通 Blob。
+const hdrJobs = new Map();
+
+function hdrArgsFor(width, height, fps, outputPath, crf, present, maxCll, maxFall, base) {
+  const masterDisplay = `G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(${present},1)`;
+  return [
+    '-y',
+    '-f', 'rawvideo', '-pix_fmt', 'rgba64le',
+    '-s', `${width}x${height}`, '-framerate', String(fps), '-i', 'pipe:0',
+    '-an',
+    '-vf', 'format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv',
+    '-c:v', 'libx265', '-preset', 'medium', '-crf', String(crf),
+    '-x265-params',
+    `hdr10=1:hdr10-opt=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=${masterDisplay}:max-cll=${maxCll},${maxFall}`,
+    '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc',
+    outputPath,
+  ];
+}
+
+async function handleHdrStart(req, res) {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
+  const ffmpeg = await getFfmpegInfo();
+  if (!ffmpeg.ok) return sendJson(res, 503, { error: '未检测到 FFmpeg，无法做 HDR10 编码' });
+  const width = Math.max(2, Math.min(7680, Number(req.headers['x-hdr-width']) || 1920));
+  const height = Math.max(2, Math.min(4320, Number(req.headers['x-hdr-height']) || 1080));
+  const fps = Math.max(1, Math.min(240, Number(req.headers['x-hdr-fps']) || 60));
+  const crf = Math.max(0, Math.min(51, Math.round(Number(req.headers['x-hdr-crf']) || 18)));
+  const present = Math.max(100, Math.min(4000, Number(req.headers['x-hdr-master-nits']) || 1000));
+  const maxCll = Math.max(100, Math.min(4000, Number(req.headers['x-hdr-max-cll']) || 1000));
+  const maxFall = Math.max(50, Math.min(4000, Number(req.headers['x-hdr-max-fall']) || 400));
+  const base = safeName(req.headers['x-output-name'], 'neon-scope-hdr');
+  const tmpRoot = path.join(ROOT, '.neon-scope-tmp');
+  await mkdir(tmpRoot, { recursive: true });
+  const tmpDir = await mkdtemp(path.join(tmpRoot, 'hdr-'));
+  const output = path.join(tmpDir, `${base.replace(/[^\w.-]/g, '_') || 'hdr'}.mkv`);
+  const args = hdrArgsFor(width, height, fps, output, crf, present, maxCll, maxFall, base);
+  const proc = spawn('ffmpeg', args, { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
+  let errText = '';
+  proc.stderr.on('data', (d) => { errText += d.toString(); if (errText.length > 8000) errText = errText.slice(-8000); });
+  const closed = new Promise((resolve) => {
+    proc.on('error', (err) => resolve({ code: -1, errText: `${errText}\n${err.message}` }));
+    proc.on('close', (code) => resolve({ code, errText }));
+  });
+  proc.stdin.on('error', () => { /* 客户端断开时 ignore */ });
+  const id = `h${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  hdrJobs.set(id, { proc, closed, output, tmpDir, base, errText: () => errText, width, height, fps });
+  const cutoff = Date.now() - 3 * 60 * 60 * 1000;
+  for (const [key, job] of hdrJobs) {
+    if (job.at && job.at < cutoff) { hdrJobs.delete(key); try { job.proc.kill(); } catch { /* noop */ } rm(job.tmpDir, { recursive: true, force: true }).catch(() => {}); }
+  }
+  sendJson(res, 200, { id, args: args.slice(-2)[0] });
+}
+
+async function handleHdrChunk(req, res) {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
+  const id = new URL(req.url, 'http://localhost').searchParams.get('id') || '';
+  const job = hdrJobs.get(id);
+  if (!job) return sendJson(res, 404, { error: 'HDR 会话不存在或已超时' });
+  const chunks = [];
+  try {
+    for await (const chunk of req) chunks.push(chunk);
+  } catch (err) {
+    return sendJson(res, 400, { error: err?.message || '读取分块失败' });
+  }
+  const buffer = Buffer.concat(chunks);
+  if (!buffer.length) return sendJson(res, 400, { error: '空分块' });
+  const ok = await new Promise((resolve) => {
+    if (!job.proc.stdin.writable) { resolve(false); return; }
+    job.proc.stdin.write(buffer, (err) => resolve(!err));
+  });
+  if (!ok) {
+    const result = await job.closed.catch(() => ({ code: -1, errText: '' }));
+    hdrJobs.delete(id);
+    return sendJson(res, 500, { error: `FFmpeg 已退出：${(result.errText || job.errText()).slice(-400)}` });
+  }
+  sendJson(res, 200, { bytes: buffer.length });
+}
+
+async function handleHdrFinish(req, res) {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
+  const id = new URL(req.url, 'http://localhost').searchParams.get('id') || '';
+  const job = hdrJobs.get(id);
+  if (!job) return sendJson(res, 404, { error: 'HDR 会话不存在或已超时' });
+  hdrJobs.delete(id);
+  try { job.proc.stdin.end(); } catch { /* already closed */ }
+  const result = await job.closed;
+  if (result.code !== 0 || !existsSync(job.output)) {
+    await rm(job.tmpDir, { recursive: true, force: true }).catch(() => {});
+    return sendJson(res, 500, { error: `HDR10 编码失败：${(result.errText || '').slice(-800)}` });
+  }
+  let finalOutput = job.output;
+  const audioId = String(req.headers['x-hdr-audio-id'] || '');
+  const audioEntry = audioId ? hdrAudioFiles.get(audioId) : null;
+  if (audioEntry && existsSync(audioEntry.path)) {
+    const muxed = path.join(job.tmpDir, 'muxed.mkv');
+    const muxArgs = ['-y', '-i', job.output, '-i', audioEntry.path, '-map', '0:v:0', '-map', '1:a:0', '-c', 'copy', '-shortest', muxed];
+    const muxCode = await new Promise((resolve) => {
+      const mux = spawn('ffmpeg', muxArgs, { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'] });
+      mux.on('error', () => resolve(-1));
+      mux.on('close', (code) => resolve(code));
+    });
+    if (muxCode === 0 && existsSync(muxed)) {
+      finalOutput = muxed;
+      hdrAudioFiles.delete(audioId);
+      rm(audioEntry.path, { force: true }).catch(() => {});
+    }
+  }
+  const keep = req.headers['x-hdr-keep'] === '1';
+  if (keep) {
+    const keepDir = path.join(ROOT, '.neon-scope-tmp', 'hdr-keep');
+    await mkdir(keepDir, { recursive: true });
+    await copyFile(finalOutput, path.join(keepDir, `${job.base}.mkv`)).catch(() => {});
+  }
+  const info = await stat(finalOutput);
+  const asciiName = `${job.base.replace(/[^\x20-\x7E]/g, '_')}.mkv`;
+  res.writeHead(200, {
+    'Content-Type': 'video/x-matroska',
+    'Content-Length': info.size,
+    'Content-Disposition': `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(`${job.base}.mkv`)}`,
+    'Cache-Control': 'no-store',
+  });
+  const stream = createReadStream(finalOutput);
+  stream.pipe(res);
+  stream.on('close', () => rm(job.tmpDir, { recursive: true, force: true }).catch(() => {}));
+  stream.on('error', () => rm(job.tmpDir, { recursive: true, force: true }).catch(() => {}));
+}
 async function handleHdrEncode(req, res) {
   if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
   const ffmpeg = await getFfmpegInfo();
@@ -558,17 +701,41 @@ async function handleHdrEncode(req, res) {
     try { job.stdin.destroy(); } catch { /* ignore */ }
   }
   const result = await done;
-  if (result.code !== 0 || !existsSync(output)) {
+  // 有源音频就 mux 进来（视频流直接 copy，不重编码）。
+  const audioId = String(req.headers['x-hdr-audio-id'] || '');
+  const audioEntry = audioId ? hdrAudioFiles.get(audioId) : null;
+  let muxed = output;
+  if (result.code === 0 && audioEntry && existsSync(audioEntry.path)) {
+    muxed = path.join(tmpDir, 'muxed.mkv');
+    const muxArgs = ['-y', '-i', output, '-i', audioEntry.path,
+      '-map', '0:v:0', '-map', '1:a:0', '-c', 'copy', '-shortest', muxed];
+    const mux = spawn('ffmpeg', muxArgs, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    let muxErr = '';
+    mux.stderr.on('data', (d) => { muxErr += d.toString(); if (muxErr.length > 4000) muxErr = muxErr.slice(-4000); });
+    const muxCode = await new Promise((resolve) => {
+      mux.on('error', (err) => resolve(-1));
+      mux.on('close', (code) => resolve(code));
+    });
+    if (muxCode === 0 && existsSync(muxed)) {
+      hdrAudioFiles.delete(audioId);
+      rm(audioEntry.path, { force: true }).catch(() => {});
+    } else {
+      muxed = output;
+      console.warn('[hdr] mux failed:', muxErr.slice(-400));
+    }
+  }
+  const finalOutput = muxed;
+  if (result.code !== 0 || !existsSync(finalOutput)) {
     await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
     return sendJson(res, 500, { error: `HDR10 编码失败：${result.errText.slice(-800)}` });
   }
-  const info = await stat(output);
+  const info = await stat(finalOutput);
   // 调试用：带 X-HDR-Keep 时把产物留在磁盘上，方便本地验证。
   if (req.headers['x-hdr-keep'] === '1') {
     const keepDir = path.join(tmpRoot, 'hdr-keep');
     await mkdir(keepDir, { recursive: true });
-    const keepPath = path.join(keepDir, path.basename(output));
-    await copyFile(output, keepPath);
+    const keepPath = path.join(keepDir, path.basename(finalOutput));
+    await copyFile(finalOutput, keepPath);
     console.log(`[hdr] kept ${keepPath}`);
   }
   const asciiName = `${base.replace(/[^\x20-\x7E]/g, '_')}.mkv`;
@@ -578,7 +745,7 @@ async function handleHdrEncode(req, res) {
     'Content-Disposition': `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(`${base}.mkv`)}`,
     'Cache-Control': 'no-store',
   });
-  const stream = createReadStream(output);
+  const stream = createReadStream(finalOutput);
   stream.pipe(res);
   stream.on('close', () => rm(tmpDir, { recursive: true, force: true }).catch(() => {}));
   stream.on('error', () => rm(tmpDir, { recursive: true, force: true }).catch(() => {}));
@@ -1042,7 +1209,23 @@ const server = http.createServer((req, res) => {
     }));
     return;
   }
-  if (req.url?.startsWith('/api/hdr-encode')) {
+  if (req.url?.startsWith('/api/hdr-audio')) {
+    handleHdrAudio(req, res).catch((err) => {
+      if (!res.headersSent) sendJson(res, 500, { error: err?.message || '音频上传失败' });
+    });
+    return;
+  }  if (req.url?.startsWith('/api/hdr-start')) {
+    handleHdrStart(req, res).catch((err) => { if (!res.headersSent) sendJson(res, 500, { error: err?.message || 'HDR 会话创建失败' }); });
+    return;
+  }
+  if (req.url?.startsWith('/api/hdr-chunk')) {
+    handleHdrChunk(req, res).catch((err) => { if (!res.headersSent) sendJson(res, 500, { error: err?.message || 'HDR 分块失败' }); });
+    return;
+  }
+  if (req.url?.startsWith('/api/hdr-finish')) {
+    handleHdrFinish(req, res).catch((err) => { if (!res.headersSent) sendJson(res, 500, { error: err?.message || 'HDR 收尾失败' }); });
+    return;
+  }  if (req.url?.startsWith('/api/hdr-encode')) {
     handleHdrEncode(req, res).catch((err) => {
       console.error(err);
       if (!res.headersSent) sendJson(res, 500, { error: err?.message || 'HDR10 编码失败' });

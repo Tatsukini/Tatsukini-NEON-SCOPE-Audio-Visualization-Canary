@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Tatsukini
+﻿// Copyright (C) 2026 Tatsukini
 import {
   STAGE_W, STAGE_H, MODULE_DEFS, MODULE_ORDER, DEFAULT_SETTINGS,
   EXPORT_QUALITIES, LAYOUT_PRESETS, makeStudioLayout, makeScopeLayout, makeMinimalLayout,
@@ -62,7 +62,7 @@ const EXPORT_DEFAULTS = {
   quality: 1080, fps: 60, bitrate: 24, format: 'mp4', range: 'full',
   codec: 'h264', encoder: 'auto', crf: 'auto', preset: 'medium',
   audioCodec: 'aac', audioBitrate: 192, sampleRate: 48000, gop: 2,
-  advancedOpen: false, advPage: 1, fakeHires: false, fakeDolby: false, bitDepth: '24',
+  advancedOpen: false, advPage: 1, fakeHires: false, fakeDolby: false, bitDepth: '24', hdr: false,
 };
 const EXPORT_CONTAINER_CODECS = {
   mp4: ['h264', 'h265', 'av1'],
@@ -1043,7 +1043,7 @@ class NeonScopeApp {
       fpsSeg: $('#fpsSeg'), formatSeg: $('#formatSeg'), bitrateSelect: $('#bitrateSelect'), rangeSelect: $('#rangeSelect'),
       exportAdvanced: $('#exportAdvanced'), exportAdvancedBtn: $('#exportAdvancedBtn'), exportAdvancedReset: $('#exportAdvancedReset'),
       exportAdvPager: $('#exportAdvPager'), fakeHiresToggle: $('#fakeHiresToggle'), fakeDolbyToggle: $('#fakeDolbyToggle'),
-      bitDepthSelect: $('#bitDepthSelect'), exportWavBtn: $('#exportWavBtn'), exportFlacBtn: $('#exportFlacBtn'),
+      bitDepthSelect: $('#bitDepthSelect'), exportWavBtn: $('#exportWavBtn'), exportFlacBtn: $('#exportFlacBtn'), hdrToggle: $('#hdrToggle'),
       fpsInput: $('#fpsInput'), bitrateInput: $('#bitrateInput'), codecSelect: $('#codecSelect'),
       encoderSelect: $('#encoderSelect'), encoderHint: $('#encoderHint'), crfSelect: $('#crfSelect'),
       presetSelect: $('#presetSelect'), gopInput: $('#gopInput'), audioCodecSelect: $('#audioCodecSelect'),
@@ -2077,6 +2077,15 @@ class NeonScopeApp {
     });
     d.fakeDolbyToggle?.addEventListener('change', () => {
       this.exportSettings.fakeDolby = d.fakeDolbyToggle.checked;
+      this._syncExportUI();
+      this._persist();
+    });
+    d.hdrToggle?.addEventListener('change', () => {
+      this.exportSettings.hdr = d.hdrToggle.checked;
+      if (d.hdrToggle.checked && this.exportSettings.format !== 'mkv') {
+        this.exportSettings.format = 'mkv';
+        this._toast('HDR10 只输出 MKV，容器已切过去', 'info', 3600);
+      }
       this._syncExportUI();
       this._persist();
     });
@@ -11157,6 +11166,7 @@ class NeonScopeApp {
     es.fakeHires = !!es.fakeHires;
     es.fakeDolby = !!es.fakeDolby;
     es.bitDepth = ['16', '24', '32f'].includes(String(es.bitDepth)) ? String(es.bitDepth) : '24';
+    es.hdr = es.hdr === true;
     return es;
   }
 
@@ -11263,6 +11273,7 @@ class NeonScopeApp {
     if (d.fakeHiresToggle) d.fakeHiresToggle.checked = es.fakeHires === true;
     if (d.fakeDolbyToggle) d.fakeDolbyToggle.checked = es.fakeDolby === true;
     if (d.bitDepthSelect) d.bitDepthSelect.value = es.bitDepth;
+    if (d.hdrToggle) d.hdrToggle.checked = es.hdr === true;
     d.fpsInput.value = String(es.fps);
     d.bitrateInput.value = String(es.bitrate);
     d.gopInput.value = String(es.gop);
@@ -11446,6 +11457,8 @@ class NeonScopeApp {
         audioBitrate: this.exportSettings.audioBitrate,
         sampleRate: exportSampleRate,
         channels: this.exportSettings.fakeDolby ? 6 : 2,
+        hdr: this.exportSettings.hdr === true,
+        exposure: 1.85,
         gop: this.exportSettings.gop,
         ffmpegAvailable: !!this.state.ffmpegAvailable,
         audioSource: this.audioAsset?.bytes?.byteLength
