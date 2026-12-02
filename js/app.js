@@ -1,4 +1,4 @@
-﻿// Copyright (C) 2026 Tatsukini
+// Copyright (C) 2026 Tatsukini
 import {
   STAGE_W, STAGE_H, MODULE_DEFS, MODULE_ORDER, DEFAULT_SETTINGS,
   EXPORT_QUALITIES, LAYOUT_PRESETS, makeStudioLayout, makeScopeLayout, makeMinimalLayout,
@@ -5203,8 +5203,20 @@ class NeonScopeApp {
   }
 
   _notifyPluginsChanged() {
+    // 让另一个窗口（设置窗口）装完插件后，主窗口立刻热加载，不用重启程序。
+    try { localStorage.setItem('neon.plugins.rev', String(Date.now())); } catch { /* storage may be unavailable */ }
     if (!this._isNative) return;
     try { window.chrome.webview.postMessage({ action: 'plugins-changed' }); } catch { /* bridge is optional */ }
+  }
+
+  _watchPluginChangesAcrossWindows() {
+    if (this._pluginWatchBound) return;
+    this._pluginWatchBound = true;
+    window.addEventListener('storage', (event) => {
+      if (event.key !== 'neon.plugins.rev') return;
+      if (this._standaloneSettings) return;
+      this._reloadPluginsFromStorage?.().catch(() => {});
+    });
   }
 
   async _activatePlugin(record) {
@@ -6931,6 +6943,37 @@ class NeonScopeApp {
     if (this.dom.actionBuilderPreview) this.dom.actionBuilderPreview.textContent = this._generateActionLine();
   }
 
+  /**
+   * 模块动作：只填了终值、没打关键帧时，自动补一对（模块当前值 → 填写的值），
+   * 否则播放时是一步跳变而不是渐变。
+   */
+  _autoSeedModfxKeys(cue, existing = {}) {
+    if (!cue || cue.type !== 'modfx') return cue;
+    const target = (this.state.modules || []).find((m) => m.id === cue.params?.target);
+    if (!target) return cue;
+    const span = Number(cue.duration) > 0 ? Number(cue.duration) : 4;
+    const pairs = [
+      ['x', 'x'], ['y', 'y'], ['rotation', 'rotation'],
+      ['opacity', 'opacity'], ['bgOpacity', 'bgOpacity'], ['chartOpacity', 'chartOpacity'],
+    ];
+    const seeded = { ...(existing || {}) };
+    let touched = false;
+    for (const [prop, modKey] of pairs) {
+      if (Array.isArray(seeded[prop]) && seeded[prop].length) continue;
+      const end = Number(cue.params?.[prop]);
+      const start = Number(target[modKey] ?? (prop.endsWith('Opacity') ? 1 : 0));
+      if (!Number.isFinite(end) || !Number.isFinite(start)) continue;
+      if (Math.abs(end - start) < 1e-6) continue;
+      seeded[prop] = [{ t: 0, v: start }, { t: span, v: end }];
+      touched = true;
+    }
+    if (touched) {
+      cue.keys = seeded;
+      if (!(Number(cue.duration) > 0)) cue.duration = span;
+    }
+    return cue;
+  }
+
   _insertActionFromBuilder() {
     const line = this._generateActionLine();
     const cues = parseAnimationScript(line);
@@ -6945,6 +6988,7 @@ class NeonScopeApp {
       replacement.id = editing.id;
       replacement.keys = editing.keys || {};
       replacement.track = Number.isInteger(editing.track) ? editing.track : 0;
+      this._autoSeedModfxKeys(replacement, replacement.keys);
       const index = this.state.animationCues.indexOf(editing);
       this.state.animationCues[index] = replacement;
       this._tlSelectedId = replacement.id;
@@ -6952,7 +6996,10 @@ class NeonScopeApp {
     } else {
       const active = this._selectedTimelineCue();
       const track = Number.isInteger(active?.track) ? active.track : 0;
-      for (const cue of cues) cue.track = track;
+      for (const cue of cues) {
+        cue.track = track;
+        this._autoSeedModfxKeys(cue, cue.keys);
+      }
       this.state.animationCues.push(...cues);
       this._tlSelectedId = cues[0].id;
       this._toast('动作已插入', 'success');
@@ -8284,6 +8331,7 @@ class NeonScopeApp {
         return;
       }
       if (!this._standaloneSettings) await this._loadEnabledPlugins();
+    this._watchPluginChangesAcrossWindows();
       const forced = this._consumeForceRestore();
       if (!forced && !this.state.settings.restoreAutosave) await this._clearSessionResidue();
       let restored = await this._restorePendingArchive();
@@ -9306,19 +9354,8 @@ class NeonScopeApp {
     const removed = (midi.tracks || []).filter((track) => track.layerId === layerId).map((track) => track.index);
     const busOptions = this._midiBusOptions();
     if (busOptions && removed.length) {
-      const drop = (array) => {
-        if (!Array.isArray(array)) return array;
-        return array.filter((_, index) => index < removed[0] || index > removed[removed.length - 1]);
-      };
-      busOptions.trackColors = drop(busOptions.trackColors);
-      busOptions.trackDepths = drop(busOptions.trackDepths);
-      busOptions.trackMutes = drop(busOptions.trackMutes);
-      busOptions.trackSolos = drop(busOptions.trackSolos);
-      if (Array.isArray(busOptions.trackOrder)) {
-        busOptions.trackOrder = busOptions.trackOrder
-          .filter((value) => !removed.includes(value))
-          .map((value) => value - removed.filter((index) => index < value).length);
-      }
+      // 条目 10：删掉 MIDI 卷帘不该连带清空总线配色 / 深度 / M/S ——
+      // 这些是用户调出来的资产，重新导入 MIDI 后还要能复用。
       if (!this.state.midiBus || typeof this.state.midiBus !== 'object') this.state.midiBus = {};
       for (const key of ['trackColors', 'trackDepths', 'trackMutes', 'trackSolos', 'trackOrder']) {
         if (busOptions[key] !== undefined) this.state.midiBus[key] = busOptions[key];
