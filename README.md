@@ -164,6 +164,19 @@ node server.mjs
 
 ---
 
+## 插件
+
+插件从 **设置 → 插件 → 从 GitHub 安装** 装，填仓库名即可（例如 `Tatsukini/Tatsukini-Neon-Text-Spectrum`）。插件规范见 [`PLUGIN_SPEC.md`](PLUGIN_SPEC.md)。
+
+官方插件：
+
+| 插件 | 仓库 | 说明 |
+| --- | --- | --- |
+| 文字频谱 | [`Tatsukini/Tatsukini-Neon-Text-Spectrum`](https://github.com/Tatsukini/Tatsukini-Neon-Text-Spectrum) | 用文字与数字构成频谱柱，可竖排或环形排列，字符集 / 字号 / 字重 / 间距 / 描边 / 反相 / 乱序全可调 |
+| 模块组管理 | [`Tatsukini/Tatsukini-Neon-Module-Groups`](https://github.com/Tatsukini/Tatsukini-Neon-Module-Groups) | 把不同模块划进同一模块组，统一套用模块外观与位置尺寸，不动模块专属参数 |
+
+---
+
 ## 快捷键
 
 按 `F1` 打开可搜索、可重绑定的完整快捷键映射，下表与程序里的默认键位一一对应（当前共 34 项可重绑定 + 7 项固定键）。
