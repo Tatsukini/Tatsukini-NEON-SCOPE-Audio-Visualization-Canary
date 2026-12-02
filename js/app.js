@@ -60,7 +60,7 @@ const EXPORT_DEFAULTS = {
   quality: 1080, fps: 60, bitrate: 24, format: 'mp4', range: 'full',
   codec: 'h264', encoder: 'auto', crf: 'auto', preset: 'medium',
   audioCodec: 'aac', audioBitrate: 192, sampleRate: 48000, gop: 2,
-  advancedOpen: false,
+  advancedOpen: false, advPage: 1, fakeHires: false, fakeDolby: false,
 };
 const EXPORT_CONTAINER_CODECS = {
   mp4: ['h264', 'h265', 'av1'],
@@ -1033,6 +1033,7 @@ class NeonScopeApp {
       startExportBtn: $('#startExportBtn'), cancelExportBtn: $('#cancelExportBtn'), qualityGrid: $('#qualityGrid'),
       fpsSeg: $('#fpsSeg'), formatSeg: $('#formatSeg'), bitrateSelect: $('#bitrateSelect'), rangeSelect: $('#rangeSelect'),
       exportAdvanced: $('#exportAdvanced'), exportAdvancedBtn: $('#exportAdvancedBtn'), exportAdvancedReset: $('#exportAdvancedReset'),
+      exportAdvPager: $('#exportAdvPager'), fakeHiresToggle: $('#fakeHiresToggle'), fakeDolbyToggle: $('#fakeDolbyToggle'),
       fpsInput: $('#fpsInput'), bitrateInput: $('#bitrateInput'), codecSelect: $('#codecSelect'),
       encoderSelect: $('#encoderSelect'), encoderHint: $('#encoderHint'), crfSelect: $('#crfSelect'),
       presetSelect: $('#presetSelect'), gopInput: $('#gopInput'), audioCodecSelect: $('#audioCodecSelect'),
@@ -2036,13 +2037,28 @@ class NeonScopeApp {
     d.exportAdvancedBtn.addEventListener('click', () => {
       this._toggleExportAdvanced(!this.exportSettings.advancedOpen);
     });
+    d.exportAdvPager?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-export-page]');
+      if (btn) this._setExportAdvPage(Number(btn.dataset.exportPage));
+    });
+    d.fakeHiresToggle?.addEventListener('change', () => {
+      this.exportSettings.fakeHires = d.fakeHiresToggle.checked;
+      if (this.exportSettings.fakeHires) this.exportSettings.sampleRate = 96000;
+      this._syncExportUI();
+      this._persist();
+    });
+    d.fakeDolbyToggle?.addEventListener('change', () => {
+      this.exportSettings.fakeDolby = d.fakeDolbyToggle.checked;
+      this._syncExportUI();
+      this._persist();
+    });
     d.exportAdvancedReset.addEventListener('click', () => {
       const es = this.exportSettings;
       Object.assign(es, {
         fps: 60, bitrate: 24, encoder: 'auto', crf: 'auto', preset: 'medium', gop: 2,
         codec: this._defaultCodec(es.format),
         audioCodec: this._containerAudio(es.format)[0],
-        audioBitrate: 192, sampleRate: 48000,
+        audioBitrate: 192, sampleRate: 48000, fakeHires: false, fakeDolby: false, advPage: 1,
       });
       this._syncExportUI();
       this._persist();
@@ -10843,7 +10859,17 @@ class NeonScopeApp {
     es.sampleRate = EXPORT_SAMPLE_RATES.includes(Number(es.sampleRate)) ? Number(es.sampleRate) : 48000;
     es.gop = clamp(Number(es.gop) || 2, 0.5, 10);
     es.advancedOpen = !!es.advancedOpen;
+    es.advPage = Number(es.advPage) === 2 ? 2 : 1;
+    es.fakeHires = !!es.fakeHires;
+    es.fakeDolby = !!es.fakeDolby;
     return es;
+  }
+
+  /** 高级设置分页：视频参数在第 1 页，音频参数在第 2 页。 */
+  _setExportAdvPage(page) {
+    this.exportSettings.advPage = Number(page) === 2 ? 2 : 1;
+    this._syncExportUI();
+    this._persist();
   }
 
   _toggleExportAdvanced(open) {
@@ -10870,6 +10896,15 @@ class NeonScopeApp {
     d.exportAdvanced.classList.toggle('hidden', !es.advancedOpen);
     d.exportAdvancedBtn.classList.toggle('active', es.advancedOpen);
     d.exportAdvancedBtn.setAttribute('aria-expanded', es.advancedOpen ? 'true' : 'false');
+    // 高级设置分页：视频 / 音频各一页，避免最高缩放下底部按钮被挤掉。
+    for (const page of d.exportAdvanced.querySelectorAll('[data-export-page-index]')) {
+      page.classList.toggle('hidden', Number(page.dataset.exportPageIndex) !== es.advPage);
+    }
+    for (const btn of d.exportAdvanced.querySelectorAll('[data-export-page]')) {
+      btn.classList.toggle('active', Number(btn.dataset.exportPage) === es.advPage);
+    }
+    if (d.fakeHiresToggle) d.fakeHiresToggle.checked = es.fakeHires === true;
+    if (d.fakeDolbyToggle) d.fakeDolbyToggle.checked = es.fakeDolby === true;
     d.fpsInput.value = String(es.fps);
     d.bitrateInput.value = String(es.bitrate);
     d.gopInput.value = String(es.gop);
@@ -11028,7 +11063,10 @@ class NeonScopeApp {
     let result = null;
     try {
       // AAC / Opus 有采样率上限，超出时明确告知而不是让 FFmpeg 报错。
-      let exportSampleRate = this.exportSettings.sampleRate;
+      // 伪 Hi-Res 勾选时强制 96 kHz 升采样。
+      let exportSampleRate = this.exportSettings.fakeHires
+        ? Math.max(96000, this.exportSettings.sampleRate)
+        : this.exportSettings.sampleRate;
       const rateCap = this.exportSettings.audioCodec === 'opus' ? 48000 : 96000;
       if (exportSampleRate > rateCap) {
         this._toast(`${this.exportSettings.audioCodec === 'opus' ? 'Opus' : 'AAC'} 最高支持 ${Math.round(rateCap / 1000)} kHz，本次按 ${Math.round(rateCap / 1000)} kHz 导出`, 'info', 5200);
@@ -11049,6 +11087,7 @@ class NeonScopeApp {
         audioCodec: this.exportSettings.audioCodec,
         audioBitrate: this.exportSettings.audioBitrate,
         sampleRate: exportSampleRate,
+        channels: this.exportSettings.fakeDolby ? 6 : 2,
         gop: this.exportSettings.gop,
         ffmpegAvailable: !!this.state.ffmpegAvailable,
         audioSource: this.audioAsset?.bytes?.byteLength

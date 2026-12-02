@@ -551,8 +551,13 @@
         <div class="export-advanced hidden" id="exportAdvanced">
           <div class="export-advanced-head">
             <span>高级设置 <em>ADVANCED ENCODE</em></span>
+            <div class="export-adv-pager" id="exportAdvPager">
+              <button type="button" class="mini-action active" data-export-page="1">1 · 视频</button>
+              <button type="button" class="mini-action" data-export-page="2">2 · 音频</button>
+            </div>
             <button type="button" class="mini-action" id="exportAdvancedReset">恢复默认</button>
           </div>
+          <div class="export-adv-page" data-export-page-index="1">
           <div class="export-adv-grid">
             <label class="export-adv-field">
               <span>帧率 <em>FPS · 1–240</em></span>
@@ -608,6 +613,13 @@
               <span>关键帧间隔 <em>GOP · 秒</em></span>
               <input id="gopInput" type="number" min="0.5" max="10" step="0.5" value="2" />
             </label>
+          </div>
+          <p class="export-adv-note" id="encoderHint">硬件编码需要 FFmpeg 支持对应显卡（NVENC / AMF / QSV），不可用时会自动回退软件编码；VP8/VP9 仅支持软件编码。</p>
+          <p class="export-adv-note">CRF 为「自动」且编码器为「自动」时优先使用浏览器直录；指定 CRF、容器或编码器时，会调用本机 FFmpeg 转码（需已安装 FFmpeg）。</p>
+          </div>
+
+          <div class="export-adv-page hidden" data-export-page-index="2">
+          <div class="export-adv-grid">
             <label class="export-adv-field">
               <span>音频编码 <em>AUDIO</em></span>
               <select id="audioCodecSelect" class="select">
@@ -637,9 +649,13 @@
               </select>
             </label>
           </div>
-          <p class="export-adv-note">88.2 kHz 及以上是**升采样模拟**：源音频本身仍是 44.1 / 48 kHz，导出时由 FFmpeg 重采样写出，不会凭空多出高频细节。</p>
-          <p class="export-adv-note" id="encoderHint">硬件编码需要 FFmpeg 支持对应显卡（NVENC / AMF / QSV），不可用时会自动回退软件编码；VP8/VP9 仅支持软件编码。</p>
-          <p class="export-adv-note">CRF 为「自动」且编码器为「自动」时优先使用浏览器直录；指定 CRF、容器或编码器时，会调用本机 FFmpeg 转码（需已安装 FFmpeg）。</p>
+          <div class="export-adv-toggles">
+            <label class="check-row"><input type="checkbox" id="fakeHiresToggle" /><span>伪 Hi-Res（强制 96 kHz 升采样模拟）</span></label>
+            <label class="check-row"><input type="checkbox" id="fakeDolbyToggle" /><span>伪杜比（立体声上混 5.1 模拟）</span></label>
+          </div>
+          <p class="export-adv-note">88.2 kHz 及以上的采样率是**升采样模拟**：源音频本身仍是 44.1 / 48 kHz，导出时由 FFmpeg 重采样写出，不会凭空多出高频细节。</p>
+          <p class="export-adv-note">伪杜比是矩阵上混：把立体声铺到 6 个声道，不是真 Dolby Atmos 编码（那需要商业授权编码器），导出文件里只是一条 5.1 音轨。</p>
+          </div>
         </div>
 
         <div class="export-summary">

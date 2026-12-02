@@ -673,6 +673,11 @@ body.exporting .stage-watermark { display: none !important; }
 .export-adv-field input:focus { border-color: var(--line-strong); }
 .export-adv-field select { height: 28px; font-size: 8.5px; }
 .export-adv-note { margin: 10px 0 0; font-size: 8px; line-height: 1.55; color: #6a5663; }
+.export-adv-pager { display: flex; gap: 6px; margin-left: auto; margin-right: 10px; }
+.export-adv-pager .mini-action { height: 22px; padding: 0 10px; font-size: 7.5px; }
+.export-adv-pager .mini-action.active { color: var(--accent); border-color: rgba(var(--accent-rgb), .45); background: rgba(var(--accent-rgb), .1); }
+.export-adv-page.hidden { display: none; }
+.export-adv-toggles { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; }
 .export-advanced-toggle { margin-right: auto; }
 .export-advanced-toggle.active { color: var(--accent); border-color: rgba(var(--accent-rgb), .45); }
 .render-orb { height: 118px; display: grid; place-items: center; position: relative; margin-top: 5px; }

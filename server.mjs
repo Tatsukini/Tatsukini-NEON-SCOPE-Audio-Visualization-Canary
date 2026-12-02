@@ -531,6 +531,7 @@ async function handleConvert(req, res) {
   const allowedRates = [44100, 48000, 88200, 96000, 192000];
   const requestedRate = Number(req.headers['x-sample-rate']);
   const sampleRate = allowedRates.includes(requestedRate) ? requestedRate : 48000;
+  const audioChannels = Number(req.headers['x-audio-channels']) === 6 ? 6 : 2;
   const audioBitrate = Math.max(64, Math.min(512, Math.round(Number(req.headers['x-audio-bitrate']) || 192)));
   let audioCodec = oneOf(req.headers['x-audio-codec'], AUDIO_CODECS, container === 'webm' ? 'opus' : 'aac');
   if (container === 'webm') audioCodec = 'opus';
@@ -599,6 +600,8 @@ async function handleConvert(req, res) {
       if (container === 'mp4' || container === 'mov') args.push('-movflags', '+faststart');
       args.push('-c:a', audioEncoder, '-b:a', `${audioBitrate}k`);
       args.push('-ar', audioCodec === 'opus' ? '48000' : String(sampleRate));
+      // 伪杜比：矩阵上混到 6 声道（模拟，不是真正的 Dolby 编码）。
+      if (audioChannels === 6) args.push('-ac', '6');
       args.push('-shortest', output);
       return args;
     };

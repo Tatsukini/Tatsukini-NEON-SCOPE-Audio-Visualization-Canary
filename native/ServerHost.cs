@@ -552,6 +552,7 @@ internal sealed class ServerHost : IAsyncDisposable
             && Array.IndexOf(allowedRates, requestedRate) >= 0
             ? requestedRate
             : 48000;
+        var audioChannels = context.Request.Headers["X-Audio-Channels"].FirstOrDefault() == "6" ? 6 : 2;
         var audioBitrate = 192;
         if (int.TryParse(context.Request.Headers["X-Audio-Bitrate"].FirstOrDefault(), out var parsedAudioBitrate))
         {
@@ -645,6 +646,8 @@ internal sealed class ServerHost : IAsyncDisposable
                 if (container == "mp4" || container == "mov") list.AddRange(new[] { "-movflags", "+faststart" });
                 list.AddRange(new[] { "-c:a", audioEncoder, "-b:a", $"{audioBitrate}k" });
                 list.AddRange(new[] { "-ar", audioCodec == "opus" ? "48000" : sampleRate.ToString() });
+                // 伪杜比：矩阵上混到 6 声道（模拟，不是真正的 Dolby 编码）。
+                if (audioChannels == 6) list.AddRange(new[] { "-ac", "6" });
                 list.AddRange(new[] { "-shortest", outputPath });
                 return list;
             }
