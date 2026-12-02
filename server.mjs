@@ -510,7 +510,8 @@ async function handleConvert(req, res) {
   }
 
   const base = safeName(req.headers['x-output-name'], 'neon-scope');
-  const container = oneOf(req.headers['x-container'], Object.keys(CONTAINER_TYPES), 'mp4');
+  const rawContainer = String(req.headers['x-container'] || '').toLowerCase();
+  const container = oneOf(rawContainer, Object.keys(CONTAINER_TYPES), 'mp4');
   const codec = oneOf(req.headers['x-codec'], VIDEO_CODECS, 'h264');
   const encoders = ffmpeg.encoders || [];
   const requestedVendor = oneOf(String(req.headers['x-encoder'] || 'auto').toLowerCase(), ENCODER_VENDORS, 'auto');
@@ -532,6 +533,63 @@ async function handleConvert(req, res) {
   const requestedRate = Number(req.headers['x-sample-rate']);
   const sampleRate = allowedRates.includes(requestedRate) ? requestedRate : 48000;
   const audioChannels = Number(req.headers['x-audio-channels']) === 6 ? 6 : 2;
+
+  // ── 纯音频导出（FLAC / WAV）：不涉及视频流，直接编码音频 ──────────
+  if (rawContainer === 'flac' || rawContainer === 'wav') {
+    const tmpRoot = path.join(ROOT, '.neon-scope-tmp');
+    await mkdir(tmpRoot, { recursive: true });
+    const tmpDir = await mkdtemp(path.join(tmpRoot, 'audio-'));
+    const input = path.join(tmpDir, 'input.wav');
+    const output = path.join(tmpDir, `output.${rawContainer}`);
+    const depth = String(req.headers['x-bit-depth'] || '24');
+    const sampleFmt = depth === '16' ? 's16' : depth === '32f' ? 'flt' : 's32';
+    const audioCodecName = rawContainer === 'flac'
+      ? 'flac'
+      : depth === '16' ? 'pcm_s16le' : depth === '32f' ? 'pcm_f32le' : 'pcm_s24le';
+    const args = ['-y', '-i', input, '-vn', '-ar', String(sampleRate), '-ac', String(audioChannels), '-c:a', audioCodecName];
+    // FLAC 只支持整数样本，32 bit 浮点会落到 s32。
+    args.push('-sample_fmt', rawContainer === 'flac' && sampleFmt === 'flt' ? 's32' : sampleFmt, output);
+    try {
+      await pipeline(req, createWriteStream(input));
+      const result = await new Promise((resolve) => {
+        let errText = '';
+        let ff;
+        try {
+          ff = spawn('ffmpeg', args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+        } catch (err) {
+          resolve({ code: -1, errText: err.message });
+          return;
+        }
+        ff.stderr.on('data', (d) => {
+          errText += d.toString();
+          if (errText.length > 6000) errText = errText.slice(-6000);
+        });
+        ff.on('error', (err) => resolve({ code: -1, errText: `${errText}\n${err.message}` }));
+        ff.on('close', (code) => resolve({ code, errText }));
+      });
+      if (result.code !== 0) {
+        await rm(tmpDir, { recursive: true, force: true });
+        return sendJson(res, 500, { error: `FFmpeg 音频编码失败：${result.errText.slice(-800)}` });
+      }
+      const info = await stat(output);
+      const asciiName = `${base.replace(/[^\x20-\x7E]/g, '_')}.${rawContainer}`;
+      res.writeHead(200, {
+        'Content-Type': rawContainer === 'flac' ? 'audio/flac' : 'audio/wav',
+        'Content-Length': info.size,
+        'Content-Disposition': `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(`${base}.${rawContainer}`)}`,
+        'Cache-Control': 'no-store',
+      });
+      const out = createReadStream(output);
+      out.pipe(res);
+      out.on('close', () => rm(tmpDir, { recursive: true, force: true }).catch(() => {}));
+      out.on('error', () => rm(tmpDir, { recursive: true, force: true }).catch(() => {}));
+    } catch (err) {
+      await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+      if (!res.headersSent) sendJson(res, 500, { error: err?.message || '音频编码失败' });
+    }
+    return;
+  }
+
   const audioBitrate = Math.max(64, Math.min(512, Math.round(Number(req.headers['x-audio-bitrate']) || 192)));
   let audioCodec = oneOf(req.headers['x-audio-codec'], AUDIO_CODECS, container === 'webm' ? 'opus' : 'aac');
   if (container === 'webm') audioCodec = 'opus';

@@ -499,6 +499,110 @@ internal sealed class ServerHost : IAsyncDisposable
         await stream.CopyToAsync(context.Response.Body, context.RequestAborted);
     }
 
+    /// <summary>
+    /// 纯音频导出：请求体是一段 WAV，用本机 FFmpeg 转成 FLAC / WAV 后回传。
+    /// </summary>
+    private async Task<IResult> HandleAudioOnlyConvertAsync(HttpContext context, string? outputName, string extension)
+    {
+        var allowedRates = new[] { 44100, 48000, 88200, 96000, 192000 };
+        var sampleRate = int.TryParse(context.Request.Headers["X-Sample-Rate"].FirstOrDefault(), out var requestedRate)
+            && Array.IndexOf(allowedRates, requestedRate) >= 0
+            ? requestedRate
+            : 48000;
+        var channels = context.Request.Headers["X-Audio-Channels"].FirstOrDefault() == "6" ? 6 : 2;
+        var depth = context.Request.Headers["X-Bit-Depth"].FirstOrDefault() ?? "24";
+        var sampleFmt = depth == "16" ? "s16" : depth == "32f" ? "flt" : "s32";
+        var audioCodec = extension == "flac"
+            ? "flac"
+            : depth == "16" ? "pcm_s16le" : depth == "32f" ? "pcm_f32le" : "pcm_s24le";
+        if (extension == "flac" && sampleFmt == "flt") sampleFmt = "s32"; // FLAC 只吃整数样本
+
+        var jobDir = Path.Combine(_tempRoot, "audio-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(jobDir);
+        var inputPath = Path.Combine(jobDir, "input.wav");
+        var outputPath = Path.Combine(jobDir, "output." + extension);
+        try
+        {
+            await using (var stream = new FileStream(inputPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                await context.Request.Body.CopyToAsync(stream);
+            }
+            var args = new[]
+            {
+                "-y", "-i", inputPath, "-vn",
+                "-ar", sampleRate.ToString(), "-ac", channels.ToString(),
+                "-c:a", audioCodec, "-sample_fmt", sampleFmt, outputPath,
+            };
+            var (code, errText) = await RunFfmpegAsync(args, jobDir);
+            if (code != 0 || !File.Exists(outputPath))
+            {
+                AppPaths.Log("Audio-only convert failed: " + errText);
+                return Results.Json(new { error = "FFmpeg 音频编码失败：" + Tail(errText, 800) },
+                    statusCode: StatusCodes.Status500InternalServerError);
+            }
+            var info = new FileInfo(outputPath);
+            var name = string.IsNullOrWhiteSpace(outputName) ? "neon-scope" : outputName!;
+            var asciiName = SafeAscii(name) + "." + extension;
+            context.Response.ContentType = extension == "flac" ? "audio/flac" : "audio/wav";
+            context.Response.ContentLength = info.Length;
+            context.Response.Headers["Content-Disposition"] =
+                $"attachment; filename=\"{asciiName}\"; filename*=UTF-8''{Uri.EscapeDataString(name + "." + extension)}";
+            context.Response.Headers.CacheControl = "no-store";
+            await using var read = info.OpenRead();
+            await read.CopyToAsync(context.Response.Body, context.RequestAborted);
+            return Results.Empty;
+        }
+        catch (Exception ex)
+        {
+            AppPaths.Log("Audio-only convert error: " + ex.Message);
+            return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status500InternalServerError);
+        }
+        finally
+        {
+            TryDeleteDirectory(jobDir);
+        }
+    }
+
+    private async Task<(int Code, string ErrorText)> RunFfmpegAsync(string[] args, string workingDir)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = FfmpegPath,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            WorkingDirectory = workingDir,
+        };
+        foreach (var arg in args) psi.ArgumentList.Add(arg);
+        using var process = new Process { StartInfo = psi };
+        var errText = string.Empty;
+        process.ErrorDataReceived += (_, e) =>
+        {
+            if (e.Data == null) return;
+            errText += e.Data + "\n";
+            if (errText.Length > 16000) errText = errText[^8000..];
+        };
+        process.Start();
+        process.BeginErrorReadLine();
+        process.BeginOutputReadLine();
+        await process.WaitForExitAsync();
+        return (process.ExitCode, errText);
+    }
+
+    private static string Tail(string text, int max)
+        => string.IsNullOrEmpty(text) ? "" : text.Length <= max ? text : text[^max..];
+
+    private static string SafeAscii(string name)
+    {
+        var sb = new System.Text.StringBuilder(name.Length);
+        foreach (var ch in name)
+        {
+            sb.Append(ch >= 0x20 && ch <= 0x7E ? ch : '_');
+        }
+        return sb.ToString();
+    }
+
     private async Task<IResult> HandleConvertAsync(HttpContext context)
     {
         if (!HttpMethods.IsPost(context.Request.Method))
@@ -512,6 +616,12 @@ internal sealed class ServerHost : IAsyncDisposable
         }
 
         var outputName = SanitizeFileName(context.Request.Headers["X-Output-Name"].FirstOrDefault());
+        var rawContainer = (context.Request.Headers["X-Container"].FirstOrDefault() ?? "").ToLowerInvariant();
+        // 纯音频导出（FLAC / WAV）：不涉及视频流，直接交给音频编码分支。
+        if (rawContainer == "flac" || rawContainer == "wav")
+        {
+            return await HandleAudioOnlyConvertAsync(context, outputName, rawContainer);
+        }
         var container = OneOf(context.Request.Headers["X-Container"].FirstOrDefault(), ContainerTypes.Keys, "mp4");
         var codec = OneOf(context.Request.Headers["X-Codec"].FirstOrDefault(), new[] { "h264", "h265", "av1", "vp9", "vp8" }, "h264");
         var requestedVendor = OneOf(
