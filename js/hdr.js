@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Tatsukini
+﻿// Copyright (C) 2026 Tatsukini
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // HDR10 导出用的取帧器。
@@ -24,7 +24,7 @@ const FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D uTex;
 uniform float uExposure;
-uniform float uMaxNits;
+uniform float uWhiteNits;
 in vec2 vUv;
 out vec4 outColor;
 
@@ -50,11 +50,28 @@ void main() {
   vec3 lin = srgbToLinear(srgb);
   // 曝光扩展：把线性值推到可能超过 1.0 的范围，高光才有余量。
   vec3 hdr = lin * uExposure;
-  // 换算成「相对 10000 nit」的绝对值。
-  vec3 nits = hdr / uMaxNits;
+  // 线性 1.0 视为参考白（默认 100 nit），再换算成「相对 10000 nit」的绝对值。
+  vec3 nits = hdr * (uWhiteNits / 10000.0);
   outColor = vec4(linearToPq(nits), 1.0);
 }`;
 
+/** float32 -> 半浮点（IEEE 754 binary16）。 */
+const _f32 = new Float32Array(1);
+const _i32 = new Int32Array(_f32.buffer);
+function floatToHalf(value) {
+  _f32[0] = value;
+  const bits = _i32[0];
+  const sign = (bits >>> 16) & 0x8000;
+  const exp = ((bits >>> 23) & 0xff) - 127 + 15;
+  const mant = bits & 0x7fffff;
+  if (exp <= 0) {
+    if (exp < -10) return sign;
+    const m = (mant | 0x800000) >>> (1 - exp);
+    return sign | (m >>> 13);
+  }
+  if (exp >= 31) return sign | 0x7c00;
+  return sign | (exp << 10) | (mant >>> 13);
+}
 export class HdrTap {
   constructor(width, height) {
     this.width = Math.max(2, Math.round(width));
@@ -79,6 +96,7 @@ export class HdrTap {
       this.canvas = canvas;
       this.gl = gl;
       this._build();
+      this.floatPixels = new Float32Array(this.width * this.height * 4);
       this.pixels = new Uint16Array(this.width * this.height * 4);
       this.ok = true;
     } catch (err) {
@@ -111,7 +129,7 @@ export class HdrTap {
     this.program = program;
     this.uTex = gl.getUniformLocation(program, 'uTex');
     this.uExposure = gl.getUniformLocation(program, 'uExposure');
-    this.uMaxNits = gl.getUniformLocation(program, 'uMaxNits');
+    this.uWhiteNits = gl.getUniformLocation(program, 'uWhiteNits');
 
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
@@ -121,6 +139,15 @@ export class HdrTap {
     const loc = gl.getAttribLocation(program, 'aPos');
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+    // 源纹理与渲染目标必须是两个不同纹理：同一个纹理会形成
+    // framebuffer/texture 反馈环，绘制直接被丢弃，读回来全是 0。
+    this.srcTexture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.srcTexture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
     this.texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
@@ -143,16 +170,22 @@ export class HdrTap {
   capture(source) {
     if (!this.ok) return null;
     const gl = this.gl;
-    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.srcTexture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
     gl.viewport(0, 0, this.width, this.height);
     gl.useProgram(this.program);
     gl.uniform1i(this.uTex, 0);
     gl.uniform1f(this.uExposure, this.exposure ?? 1.85);
-    gl.uniform1f(this.uMaxNits, this.maxNits ?? 1000);
+    gl.uniform1f(this.uWhiteNits, this.whiteNits ?? 100);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.readPixels(0, 0, this.width, this.height, gl.RGBA, gl.HALF_FLOAT, this.pixels);
+    // WebGL2 里从 RGBA16F 读 HALF_FLOAT 在很多驱动上直接返回全 0（实测就是这里出的黑屏），
+    // 必须读 FLOAT 再自己压成半浮点。
+    gl.readPixels(0, 0, this.width, this.height, gl.RGBA, gl.FLOAT, this.floatPixels);
+    const src = this.floatPixels;
+    const dst = this.pixels;
+    for (let i = 0; i < src.length; i += 1) dst[i] = floatToHalf(src[i]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return this.pixels;
   }

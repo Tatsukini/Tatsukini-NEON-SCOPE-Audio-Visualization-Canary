@@ -301,7 +301,8 @@ export class VideoExporter {
     const frameCount = Math.max(1, Math.round(duration * fps));
     const frameBytes = width * height * 8;
     // 单块控制在 8 MB 上下，兼顾往返次数和内存。
-    const perChunk = Math.max(1, Math.floor(8 * 1024 * 1024 / frameBytes));
+    const chunkTarget = 48 * 1024 * 1024;
+    const perChunk = Math.max(1, Math.floor(chunkTarget / frameBytes));
     let pending = [];
     let pendingBytes = 0;
     let sent = 0;
@@ -336,7 +337,7 @@ export class VideoExporter {
             pending.push(copy);
             pendingBytes += copy.byteLength;
             sent += 1;
-            if (pending.length >= perChunk || pendingBytes >= 8 * 1024 * 1024) await flush();
+            if (pending.length >= perChunk || pendingBytes >= chunkTarget) await flush();
           } else {
             sent += 1;
           }
