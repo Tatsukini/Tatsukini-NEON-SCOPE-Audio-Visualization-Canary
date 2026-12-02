@@ -368,7 +368,18 @@ export class VideoExporter {
     this.visualizer.setExportMode(true, width, height, fps, captureFps);
     await nextFrame();
 
-    const canvasStream = this.visualizer.canvas.captureStream(captureFps);
+    // 固定帧号主动驱动：captureStream(0) 不自动采样，由下面的泵每跨过一个
+    // 帧号才 requestFrame() 一次，帧号连续、不会重复上一帧。
+    // 页面在后台时 rAF 不出帧，此时退回自然采样，否则整段会录不到画面。
+    const canFixed = !document.hidden;
+    const canvasStream = this.visualizer.canvas.captureStream(canFixed ? 0 : captureFps);
+    const videoTrack = canvasStream.getVideoTracks()[0];
+    const useFixedFrames = canFixed && typeof videoTrack?.requestFrame === 'function';
+    if (!useFixedFrames) {
+      this._log(canFixed
+        ? '[warn] 当前环境不支持 requestFrame，回退到 captureStream 自然采样。'
+        : '[warn] 页面处于后台，rAF 不会出帧；本次改用自然采样，导出期间请保持窗口在前台。');
+    }
     const audioStream = this.engine.mediaDest.stream;
     const audioTrack = audioStream.getAudioTracks()[0];
     if (audioTrack) canvasStream.addTrack(audioTrack);
@@ -409,6 +420,28 @@ export class VideoExporter {
     const frameBase = Number(this.visualizer.frameCount) || 0;
     let lastTime = 0;
     let hiddenSince = 0;
+    // 固定帧号泵：媒体时间每前进 1/fps 才交出一帧。
+    let lastFrameIndex = -1;
+    let pumpedFrames = 0;
+    let droppedFrames = 0;
+    if (useFixedFrames) {
+      const pump = () => {
+        if (this.cancelled || !this.active) return;
+        const wall = (performance.now() - startedWall) / 1000;
+        const mediaT = Math.min(duration, wall * rate);
+        const index = Math.floor(mediaT * fps + 1e-6);
+        if (index > lastFrameIndex) {
+          if (lastFrameIndex >= 0) droppedFrames += Math.max(0, index - lastFrameIndex - 1);
+          lastFrameIndex = index;
+          try {
+            videoTrack.requestFrame();
+            pumpedFrames += 1;
+          } catch { /* track already closed */ }
+        }
+        this._pumpRaf = requestAnimationFrame(pump);
+      };
+      this._pumpRaf = requestAnimationFrame(pump);
+    }
     try {
       while (!this.cancelled) {
         await sleep(100);
@@ -467,15 +500,24 @@ export class VideoExporter {
     this.engine.stop();
     this._cleanup(stream);
     this.visualizer.setExportMode(false);
+    if (this._pumpRaf) {
+      cancelAnimationFrame(this._pumpRaf);
+      this._pumpRaf = 0;
+    }
 
     const recSeconds = Math.max(0.1, (performance.now() - startedWall) / 1000);
     const recFrames = Math.max(0, (Number(this.visualizer.frameCount) || 0) - frameBase);
-    this._log(`[record] 实际采集 ${(recFrames / recSeconds).toFixed(1)} FPS · ${recFrames} 帧 / ${recSeconds.toFixed(1)}s`);
-    // 丢帧率按「应有帧数 = 目标帧率 × 实际录制墙钟」算，超过 0.01% 显式报警。
-    const expectedFrames = Math.max(1, Math.round(fps * recSeconds));
-    const droppedRate = Math.max(0, 1 - recFrames / expectedFrames);
-    this.recordStats = { frames: recFrames, expectedFrames, droppedRate };
-    this._log(`[record] 丢帧统计 · ${recFrames}/${expectedFrames} 帧 · 丢帧率 ${(droppedRate * 100).toFixed(3)}%`);
+    this._log(`[record] 实际绘制 ${(recFrames / recSeconds).toFixed(1)} FPS · ${recFrames} 帧 / ${recSeconds.toFixed(1)}s`);
+    // 固定帧号模式下，应有帧数按媒体时长算，丢帧数由帧号跳号直接统计。
+    const mediaSeconds = Math.max(0.1, Math.min(duration, lastTime));
+    const expectedFrames = Math.max(1, Math.round(fps * mediaSeconds));
+    const delivered = useFixedFrames ? pumpedFrames : recFrames;
+    const dropped = useFixedFrames
+      ? droppedFrames
+      : Math.max(0, expectedFrames - delivered);
+    const droppedRate = Math.max(0, Math.min(1, dropped / Math.max(1, delivered + dropped)));
+    this.recordStats = { frames: delivered, expectedFrames, droppedRate, dropped, fixedFrames: useFixedFrames };
+    this._log(`[record] 丢帧统计 · 交付 ${delivered}/${expectedFrames} 帧 · 丢 ${dropped} 帧 · 丢帧率 ${(droppedRate * 100).toFixed(3)}%${useFixedFrames ? ' · 固定帧号驱动' : ' · 自然采样'}`);
     if (droppedRate > 0.0001) {
       this.onNotice({
         level: 'warn',
@@ -648,6 +690,10 @@ export class VideoExporter {
   }
 
   _cleanup(stream) {
+    if (this._pumpRaf) {
+      cancelAnimationFrame(this._pumpRaf);
+      this._pumpRaf = 0;
+    }
     try {
       for (const track of stream.getVideoTracks()) track.stop();
       // Keep the audio track alive for subsequent exports; only remove it.
