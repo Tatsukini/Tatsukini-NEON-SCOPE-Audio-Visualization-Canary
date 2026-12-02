@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
@@ -80,7 +80,7 @@
           <svg class="icon"><use href="#i-edit"/></svg><span>编辑</span><kbd>E</kbd>
         </button>
         <button class="btn primary" id="exportBtn">
-          <svg class="icon"><use href="#i-export"/></svg><span>导出视频</span>
+          <svg class="icon"><use href="#i-export"/></svg><span data-i18n="bar.export">导出视频</span>
         </button>
         <button class="icon-btn small help-btn" id="panelMenuBtn" title="面板管理" aria-label="面板管理">
           <svg class="icon"><use href="#i-panels"/></svg>
@@ -95,7 +95,7 @@
     <div class="workspace">
       <aside class="sidebar left-sidebar">
         <div class="sidebar-headline" data-panel-drag="left">
-          <span>模块与素材</span>
+          <span data-i18n="side.library">模块与素材</span>
           <em>WORKSPACE</em>
           <div class="panel-tools">
             <button data-panel-float="left" title="浮动面板"><svg class="icon"><use href="#i-window"/></svg></button>
@@ -105,7 +105,7 @@
 
         <div class="side-scroll" id="panelModules">
           <section class="panel-section">
-            <div class="section-head"><span>信号源</span><em>SOURCE</em></div>
+            <div class="section-head"><span data-i18n="side.source">信号源</span><em>SOURCE</em></div>
             <div class="track-card" id="trackCard">
               <div class="track-art"><span class="track-art-bars"><i></i><i></i><i></i><i></i><i></i></span></div>
               <div class="track-info">
@@ -115,8 +115,8 @@
               <span class="track-badge" id="trackBadge">IDLE</span>
             </div>
             <div class="two-buttons">
-              <button class="btn ghost" id="importAudioBtn"><svg class="icon"><use href="#i-wave"/></svg>导入音频</button>
-              <button class="btn ghost" id="importMidiBtn"><svg class="icon"><use href="#i-midi"/></svg>导入 MIDI</button>
+              <button class="btn ghost" id="importAudioBtn"><svg class="icon"><use href="#i-wave"/></svg><span data-i18n="bar.importAudio">导入音频</span></button>
+              <button class="btn ghost" id="importMidiBtn"><svg class="icon"><use href="#i-midi"/></svg><span data-i18n="bar.importMidi">导入 MIDI</span></button>
             </div>
             <button class="text-btn" id="demoBtn"><svg class="icon tiny"><use href="#i-spark"/></svg>载入示例音轨 <span>WHEN RAIN / 04:42</span></button>
             <div class="dropzone" id="dropzone">
@@ -129,7 +129,7 @@
           </section>
 
           <section class="panel-section">
-            <div class="section-head"><span>模块库</span><em>MODULES <b id="moduleCount">0</b></em></div>
+            <div class="section-head"><span data-i18n="side.modules">模块库</span><em>MODULES <b id="moduleCount">0</b></em></div>
             <p class="section-help">点击添加模块；眼睛图标控制该类型显隐。</p>
             <div class="module-library" id="moduleLibrary"></div>
           </section>
@@ -275,7 +275,7 @@
 
         <section class="timeline-panel" id="timelinePanel">
           <div class="timeline-head">
-            <span class="timeline-title">动画时间轴 <em>ANIMATION TIMELINE</em></span>
+            <span class="timeline-title"><span data-i18n="timeline.title">动画时间轴</span> <em>ANIMATION TIMELINE</em></span>
             <div class="timeline-actions">
               <span class="timeline-time" id="timelineTime">00:00.000</span>
               <button class="mini-action" id="timelineZoomOut" title="缩小">−</button>
@@ -491,7 +491,7 @@
       <div class="modal-head">
         <div>
           <span class="eyebrow">RENDER &amp; SHIP</span>
-          <h2 id="exportTitle">导出视频</h2>
+          <h2 id="exportTitle" data-i18n="export.title">导出视频</h2>
         </div>
         <button class="icon-btn small" data-close="export" aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button>
       </div>
@@ -552,10 +552,10 @@
 
         <div class="export-advanced hidden" id="exportAdvanced">
           <div class="export-advanced-head">
-            <span>高级设置 <em>ADVANCED ENCODE</em></span>
+            <span><span data-i18n="export.advanced">高级设置</span> <em>ADVANCED ENCODE</em></span>
             <div class="export-adv-pager" id="exportAdvPager">
-              <button type="button" class="mini-action active" data-export-page="1">1 · 视频</button>
-              <button type="button" class="mini-action" data-export-page="2">2 · 音频</button>
+              <button type="button" class="mini-action active" data-export-page="1" data-i18n="export.pageVideo">1 · 视频</button>
+              <button type="button" class="mini-action" data-export-page="2" data-i18n="export.pageAudio">2 · 音频</button>
             </div>
             <button type="button" class="mini-action" id="exportAdvancedReset">恢复默认</button>
           </div>
@@ -662,8 +662,8 @@
           <div class="export-adv-toggles">
             <label class="check-row"><input type="checkbox" id="fakeHiresToggle" /><span>伪 Hi-Res（强制 96 kHz 升采样模拟）</span></label>
             <label class="check-row"><input type="checkbox" id="fakeDolbyToggle" /><span>伪杜比（立体声上混 5.1 模拟）</span></label>
-            <button type="button" class="mini-action" id="exportWavBtn">仅导出音频 WAV…</button>
-            <button type="button" class="mini-action" id="exportFlacBtn">仅导出音频 FLAC…</button>
+            <button type="button" class="mini-action" id="exportWavBtn" data-i18n="export.wavOnly">仅导出音频 WAV…</button>
+            <button type="button" class="mini-action" id="exportFlacBtn" data-i18n="export.flacOnly">仅导出音频 FLAC…</button>
           </div>
           <p class="export-adv-note">88.2 kHz 及以上的采样率是**升采样模拟**：源音频本身仍是 44.1 / 48 kHz，导出时由 FFmpeg 重采样写出，不会凭空多出高频细节。</p>
           <p class="export-adv-note">伪杜比是矩阵上混：把立体声铺到 6 个声道，不是真 Dolby Atmos 编码（那需要商业授权编码器），导出文件里只是一条 5.1 音轨。</p>
@@ -698,7 +698,7 @@
       <div class="modal-foot">
         <button class="btn ghost export-advanced-toggle" id="exportAdvancedBtn" aria-expanded="false">高级设置</button>
         <button class="btn ghost" data-close="export">取消</button>
-        <button class="btn primary" id="startExportBtn"><svg class="icon"><use href="#i-export"/></svg>开始导出</button>
+        <button class="btn primary" id="startExportBtn"><svg class="icon"><use href="#i-export"/></svg><span data-i18n="export.start">开始导出</span></button>
       </div>
     </div>
   </div>

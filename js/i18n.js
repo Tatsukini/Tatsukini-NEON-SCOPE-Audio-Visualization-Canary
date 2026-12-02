@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Tatsukini
+﻿// Copyright (C) 2026 Tatsukini
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // 界面多语言。键名用点分小写，值里 {name} 形式的占位符由 t() 替换。
@@ -66,7 +66,7 @@ const zh = {
   'settings.languageHint': '切换后立即生效，会记在本机设置里。',
   'timeline.title': '动画时间轴',
   'timeline.keys': 'KEYS',
-  'export.title': '发布设置',
+  'export.title': '导出视频',
   'export.advanced': '高级设置',
   'export.start': '开始导出',
   'export.pageVideo': '1 · 视频',
@@ -133,7 +133,7 @@ const en = {
   'settings.languageHint': 'Applies immediately and is remembered on this machine.',
   'timeline.title': 'Animation timeline',
   'timeline.keys': 'KEYS',
-  'export.title': 'Publish settings',
+  'export.title': 'Export video',
   'export.advanced': 'Advanced',
   'export.start': 'Start export',
   'export.pageVideo': '1 · Video',
@@ -200,7 +200,7 @@ const fr = {
   'settings.languageHint': "Appliqué immédiatement et mémorisé sur cette machine.",
   'timeline.title': 'Chronologie',
   'timeline.keys': 'CLÉS',
-  'export.title': "Réglages d'export",
+  'export.title': 'Exporter la vidéo',
   'export.advanced': 'Avancé',
   'export.start': "Lancer l'export",
   'export.pageVideo': '1 · Vidéo',
@@ -267,7 +267,7 @@ const ru = {
   'settings.languageHint': 'Применяется сразу и запоминается на этом компьютере.',
   'timeline.title': 'Шкала анимации',
   'timeline.keys': 'КЛЮЧИ',
-  'export.title': 'Параметры публикации',
+  'export.title': 'Экспорт видео',
   'export.advanced': 'Дополнительно',
   'export.start': 'Начать экспорт',
   'export.pageVideo': '1 · Видео',
@@ -334,7 +334,7 @@ const es = {
   'settings.languageHint': 'Se aplica al instante y se recuerda en este equipo.',
   'timeline.title': 'Línea de tiempo',
   'timeline.keys': 'CLAVES',
-  'export.title': 'Ajustes de publicación',
+  'export.title': 'Exportar vídeo',
   'export.advanced': 'Avanzado',
   'export.start': 'Iniciar exportación',
   'export.pageVideo': '1 · Vídeo',
@@ -401,7 +401,7 @@ const ja = {
   'settings.languageHint': 'すぐに反映され、この端末に記憶されます。',
   'timeline.title': 'アニメーションタイムライン',
   'timeline.keys': 'キー',
-  'export.title': '書き出し設定',
+  'export.title': '動画を書き出す',
   'export.advanced': '詳細設定',
   'export.start': '書き出し開始',
   'export.pageVideo': '1 · 映像',
