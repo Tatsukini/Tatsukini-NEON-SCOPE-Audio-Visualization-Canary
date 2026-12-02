@@ -1,4 +1,4 @@
-# 更新日志 / Changelog
+﻿# 更新日志 / Changelog
 
 本文件自 `V0.1.3_1110_alpha_canary` 起维护。
 

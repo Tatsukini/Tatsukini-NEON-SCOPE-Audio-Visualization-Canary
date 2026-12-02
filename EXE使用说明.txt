@@ -1,4 +1,4 @@
-﻿NEON//SCOPE  V0.1.4_Alpha_Canary_1202_24  (Windows x64)
+﻿NEON//SCOPE  V0.1.4_Alpha_Canary_1202_26_Hotfix1  (Windows x64)
 
 启动：
   双击 NEON-SCOPE.exe
