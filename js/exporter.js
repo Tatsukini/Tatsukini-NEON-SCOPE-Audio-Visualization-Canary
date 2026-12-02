@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Tatsukini
+import { EXPORT_QUALITIES } from './core.js';
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 function nextFrame(timeout = 1500) {
   return new Promise((resolve) => {
@@ -114,7 +115,8 @@ function newLogId() {
 }
 
 export class VideoExporter {
-  constructor({ visualizer, engine, onProgress, onLog }) {
+  constructor({ visualizer, engine, onProgress, onLog, onNotice }) {
+    this.onNotice = onNotice || (() => {});
     this.visualizer = visualizer;
     this.engine = engine;
     this.onProgress = onProgress || (() => {});
@@ -212,6 +214,25 @@ export class VideoExporter {
     const captureFps = fps;
     const wallDuration = duration / rate;
     this._log(`[render] 实测渲染 ${achievable.toFixed(1)} FPS（${width}×${height}）· 刷新率 ${refresh.toFixed(0)} Hz`);
+    // 导出前预检：达不到目标帧率时给出可行建议，而不是默默降帧。
+    if (achievable < fps * 0.9) {
+      const suggestFps = [60, 30, 24].filter((value) => value < fps).find((value) => value <= achievable * 1.1);
+      const suggestQuality = Object.entries(EXPORT_QUALITIES)
+        .filter(([, q]) => q.w * q.h < width * height)
+        .sort((a, b) => b[1].w - a[1].w)[0];
+      const hints = [];
+      if (suggestFps) hints.push(`${suggestFps} FPS`);
+      if (suggestQuality) hints.push(suggestQuality[1].label);
+      this.onNotice({
+        level: 'warn',
+        message: `渲染吞吐 ${achievable.toFixed(0)} FPS 低于目标 ${fps} FPS${hints.length ? `，建议改用 ${hints.join(' 或 ')}` : ''}；本次已按实测速度放慢录制，画面不会丢帧。`,
+      });
+    } else {
+      this.onNotice({
+        level: 'info',
+        message: `渲染预检通过：实测 ${achievable.toFixed(0)} FPS，目标 ${fps} FPS。`,
+      });
+    }
 
     const directMime = pickDirectMime(container, codec);
     const direct = !!directMime && crfValue === null && !slowed && encoderPref === 'auto';
@@ -354,6 +375,17 @@ export class VideoExporter {
     const recSeconds = Math.max(0.1, (performance.now() - startedWall) / 1000);
     const recFrames = Math.max(0, (Number(this.visualizer.frameCount) || 0) - frameBase);
     this._log(`[record] 实际采集 ${(recFrames / recSeconds).toFixed(1)} FPS · ${recFrames} 帧 / ${recSeconds.toFixed(1)}s`);
+    // 丢帧率按「应有帧数 = 目标帧率 × 实际录制墙钟」算，超过 0.01% 显式报警。
+    const expectedFrames = Math.max(1, Math.round(fps * recSeconds));
+    const droppedRate = Math.max(0, 1 - recFrames / expectedFrames);
+    this.recordStats = { frames: recFrames, expectedFrames, droppedRate };
+    this._log(`[record] 丢帧统计 · ${recFrames}/${expectedFrames} 帧 · 丢帧率 ${(droppedRate * 100).toFixed(3)}%`);
+    if (droppedRate > 0.0001) {
+      this.onNotice({
+        level: 'warn',
+        message: `本次导出丢帧 ${(droppedRate * 100).toFixed(2)}%（${expectedFrames - recFrames} 帧），超过 0.01% 的零丢帧目标；建议降低分辨率或帧率后重试。`,
+      });
+    }
 
     if (this.cancelled) {
       this.active = false;
@@ -470,7 +502,7 @@ export class VideoExporter {
       }
     }
 
-    this.onProgress({ phase: 'done', percent: 1, time: duration, duration, message: '导出完成' });
+    this.onProgress({ phase: 'done', percent: 1, time: duration, duration, message: '导出完成', stats: this.recordStats || null });
     this.active = false;
     return {
       blob: outBlob,

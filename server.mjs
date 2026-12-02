@@ -527,7 +527,10 @@ async function handleConvert(req, res) {
   const fps = Math.max(1, Math.min(240, Number(req.headers['x-fps']) || 60));
   const gopSeconds = Math.max(0.5, Math.min(10, Number(req.headers['x-gop']) || 2));
   const gopFrames = Math.max(1, Math.round(gopSeconds * fps));
-  const sampleRate = Number(req.headers['x-sample-rate']) === 44100 ? 44100 : 48000;
+  // 采样率白名单：88.2 kHz 以上是升采样模拟，由 FFmpeg 重采样写出。
+  const allowedRates = [44100, 48000, 88200, 96000, 192000];
+  const requestedRate = Number(req.headers['x-sample-rate']);
+  const sampleRate = allowedRates.includes(requestedRate) ? requestedRate : 48000;
   const audioBitrate = Math.max(64, Math.min(512, Math.round(Number(req.headers['x-audio-bitrate']) || 192)));
   let audioCodec = oneOf(req.headers['x-audio-codec'], AUDIO_CODECS, container === 'webm' ? 'opus' : 'aac');
   if (container === 'webm') audioCodec = 'opus';

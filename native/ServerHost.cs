@@ -546,7 +546,12 @@ internal sealed class ServerHost : IAsyncDisposable
         }
         var gopFrames = Math.Max(1, (int)Math.Round(gopSeconds * fps));
 
-        var sampleRate = context.Request.Headers["X-Sample-Rate"].FirstOrDefault() == "44100" ? 44100 : 48000;
+        // 采样率白名单：88.2 kHz 以上是升采样模拟，由 FFmpeg 重采样写出。
+        var allowedRates = new[] { 44100, 48000, 88200, 96000, 192000 };
+        var sampleRate = int.TryParse(context.Request.Headers["X-Sample-Rate"].FirstOrDefault(), out var requestedRate)
+            && Array.IndexOf(allowedRates, requestedRate) >= 0
+            ? requestedRate
+            : 48000;
         var audioBitrate = 192;
         if (int.TryParse(context.Request.Headers["X-Audio-Bitrate"].FirstOrDefault(), out var parsedAudioBitrate))
         {

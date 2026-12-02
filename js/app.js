@@ -72,6 +72,8 @@ const EXPORT_CONTAINER_AUDIO = {
   mp4: ['aac'], mov: ['aac'], mkv: ['aac', 'opus'], webm: ['opus'],
 };
 const EXPORT_CODEC_LABELS = { h264: 'H.264', h265: 'HEVC', av1: 'AV1', vp9: 'VP9', vp8: 'VP8' };
+/** 采样率白名单：88.2 kHz 以上属于升采样模拟，导出时由 FFmpeg 重采样写出。 */
+const EXPORT_SAMPLE_RATES = [44100, 48000, 88200, 96000, 192000];
 function dataUrlToBytes(dataUrl) {
   const match = String(dataUrl || '').match(/^data:([^;,]+)?(;base64)?,(.*)$/s);
   if (!match) return null;
@@ -2091,7 +2093,8 @@ class NeonScopeApp {
       this._persist();
     });
     d.sampleRateSelect.addEventListener('change', () => {
-      this.exportSettings.sampleRate = Number(d.sampleRateSelect.value) === 44100 ? 44100 : 48000;
+      const value = Number(d.sampleRateSelect.value);
+      this.exportSettings.sampleRate = EXPORT_SAMPLE_RATES.includes(value) ? value : 48000;
       this._syncExportUI();
       this._persist();
     });
@@ -10837,7 +10840,7 @@ class NeonScopeApp {
     } else {
       es.audioBitrate = Number(es.audioBitrate);
     }
-    es.sampleRate = Number(es.sampleRate) === 44100 ? 44100 : 48000;
+    es.sampleRate = EXPORT_SAMPLE_RATES.includes(Number(es.sampleRate)) ? Number(es.sampleRate) : 48000;
     es.gop = clamp(Number(es.gop) || 2, 0.5, 10);
     es.advancedOpen = !!es.advancedOpen;
     return es;
@@ -11016,10 +11019,21 @@ class NeonScopeApp {
           this.dom.exportLogState.textContent = error ? 'FAILED' : done ? 'DONE' : 'RUNNING';
         }
       },
+      onNotice: ({ level = 'info', message = '' } = {}) => {
+        if (!message) return;
+        this._toast(message, level === 'warn' ? 'error' : 'info', level === 'warn' ? 6500 : 4200);
+      },
     });
 
     let result = null;
     try {
+      // AAC / Opus 有采样率上限，超出时明确告知而不是让 FFmpeg 报错。
+      let exportSampleRate = this.exportSettings.sampleRate;
+      const rateCap = this.exportSettings.audioCodec === 'opus' ? 48000 : 96000;
+      if (exportSampleRate > rateCap) {
+        this._toast(`${this.exportSettings.audioCodec === 'opus' ? 'Opus' : 'AAC'} 最高支持 ${Math.round(rateCap / 1000)} kHz，本次按 ${Math.round(rateCap / 1000)} kHz 导出`, 'info', 5200);
+        exportSampleRate = rateCap;
+      }
       result = await this._exporter.start({
         width: q.w,
         height: q.h,
@@ -11034,7 +11048,7 @@ class NeonScopeApp {
         preset: this.exportSettings.preset,
         audioCodec: this.exportSettings.audioCodec,
         audioBitrate: this.exportSettings.audioBitrate,
-        sampleRate: this.exportSettings.sampleRate,
+        sampleRate: exportSampleRate,
         gop: this.exportSettings.gop,
         ffmpegAvailable: !!this.state.ffmpegAvailable,
         audioSource: this.audioAsset?.bytes?.byteLength
