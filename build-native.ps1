@@ -1,4 +1,11 @@
-﻿$ErrorActionPreference = "Stop"
+﻿param(
+    # Distribution build: the app no longer bundles the addon manager, the
+    # settings page offers to download it instead. Without this switch the
+    # build is a self-use / dev build and keeps the manager bundled.
+    [switch]$ForDistribution
+)
+
+$ErrorActionPreference = "Stop"
 
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $native = Join-Path $root "native"
@@ -24,6 +31,19 @@ if (Test-Path $dist) {
 
 Write-Host "Publishing NEON//SCOPE (single-file, win-x64)..." -ForegroundColor Magenta
 
+# The web assets are packed into the single-file EXE, so the flag has to be
+# flipped in the source BEFORE publish and restored afterwards.
+$corePath = Join-Path $root "js\core.js"
+$coreOriginal = $null
+if ($ForDistribution) {
+    $coreOriginal = Get-Content $corePath -Raw -Encoding UTF8
+    $patched = $coreOriginal.Replace('export const APP_ADDON_MANAGER_BUNDLED = true;', 'export const APP_ADDON_MANAGER_BUNDLED = false;')
+    if ($patched -eq $coreOriginal) { throw "APP_ADDON_MANAGER_BUNDLED flag not found; distribution build would still bundle the manager" }
+    Set-Content -Path $corePath -Value $patched -Encoding UTF8 -NoNewline
+    Write-Host "  distribution build: plugin manager is NOT bundled" -ForegroundColor Yellow
+}
+
+try {
 dotnet publish $project `
     -c Release `
     -r win-x64 `
@@ -32,6 +52,13 @@ dotnet publish $project `
     -p:IncludeNativeLibrariesForSelfExtract=true `
     -p:EnableCompressionInSingleFile=true `
     -o $dist
+}
+finally {
+    if ($coreOriginal -ne $null) {
+        Set-Content -Path $corePath -Value $coreOriginal -Encoding UTF8 -NoNewline
+        Write-Host "  restored js/core.js" -ForegroundColor Yellow
+    }
+}
 
 Get-ChildItem $dist -Filter "*.xml" -ErrorAction SilentlyContinue | Remove-Item -Force
 Get-ChildItem $dist -Directory -Filter "NEONScopeData" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force

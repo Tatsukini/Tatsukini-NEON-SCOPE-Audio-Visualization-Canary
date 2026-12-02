@@ -7,6 +7,7 @@ import {
   AUTOMATION_PROPERTIES, automationValueAt,
   formatShortTime, humanBytes, safeRead, safeStore, safeParse, debounce,
   APP_VERSION, APP_CHANNEL, APP_BUILD, APP_CHANNEL_KIND, APP_VERSION_TAG, APP_RELEASE_REPO,
+  APP_ADDON_MANAGER_BUNDLED,
 } from './core.js';
 import { AudioEngine } from './audio.js';
 import { createZip, readZip } from './neonzip.js';
@@ -2196,6 +2197,11 @@ class NeonScopeApp {
     this._renderLayoutSlotInfo();
     this.dom.pluginInstallGithub?.addEventListener('click', () => this._installPlugin('github'));
     this.dom.pluginInstallPnpm?.addEventListener('click', () => this._installPlugin('pnpm'));
+    this.dom.pluginList?.addEventListener('click', (e) => {
+      if (e.target.closest('[data-addon-manager-install]')) {
+        this._installAddonManager().catch(() => {});
+      }
+    });
     this.dom.pluginCheckUpdates?.addEventListener('click', () => this._checkPluginUpdates());
     this.dom.pluginImportLocal?.addEventListener('click', () => this.dom.pluginFolder?.click());
     this.dom.pluginFolder?.addEventListener('change', () => {
@@ -4596,8 +4602,45 @@ class NeonScopeApp {
     }
   }
 
+  /** 插件管理器的两个频道仓库，随更新通道切换。 */
+  _addonManagerRepo(channel = this._currentChannel()) {
+    return channel === 'release'
+      ? 'Tatsukini/Tatsukini_N-S_Addon_Manager-R'
+      : 'Tatsukini/Tatsukini_N-S_Addon_Manager-C';
+  }
+
+  /** 程序本体是否自带插件管理器：自用/dev 构建自带，发布包靠安装管理器插件。 */
+  _pluginManagerAvailable() {
+    if (this._forceManagerDownload) return false;
+    if (APP_ADDON_MANAGER_BUNDLED) return true;
+    const ids = ['tatsukini-n-s-addon-manager', 'tatsukini-n-s-addon-manager-r', 'tatsukini-n-s-addon-manager-c'];
+    return this._pluginRecords().some((record) => ids.includes(String(record.id || '').toLowerCase()) && record.enabled !== false);
+  }
+
+  async _installAddonManager() {
+    const repo = this._addonManagerRepo();
+    if (this.dom.pluginSourceInput) this.dom.pluginSourceInput.value = repo;
+    if (this.dom.pluginStatus) this.dom.pluginStatus.textContent = `正在下载插件管理器 · ${repo}`;
+    await this._installPlugin('github');
+    this._renderPluginManager();
+  }
+
   _renderPluginManager() {
     if (!this.dom.pluginList) return;
+    if (!this._pluginManagerAvailable()) {
+      const channel = this._currentChannel();
+      const repo = this._addonManagerRepo(channel);
+      this.dom.pluginList.innerHTML = `
+        <div class="plugin-card plugin-card-addon">
+          <div class="plugin-card-main">
+            <div class="plugin-card-name">Tatsukini_N//S_Addon_Manager <em>未安装</em></div>
+            <div class="plugin-card-meta" title="${this._esc(repo)}">${this._esc(repo)}</div>
+            <p class="plugin-addon-note">这个版本的 NEON//SCOPE 不再内置插件管理器。装上它才能在这里安装、更新、启用插件。插件管理器的频道会跟着更新通道切换（当前：${channel === 'release' ? '稳定版 R' : 'Canary C'}）。</p>
+          </div>
+          <button type="button" class="mini-action" data-addon-manager-install>下载插件管理器</button>
+        </div>`;
+      return;
+    }
     const records = this._pluginRecords();
     if (!records.length) {
       this.dom.pluginList.innerHTML = '<div class="plugin-empty">还没有安装插件 · 从 GitHub 或 PNPM 安装</div>';
