@@ -460,6 +460,19 @@ body.exporting .stage-watermark { display: none !important; }
 .module-box .handle.ne { right: -4px; top: -4px; cursor: nesw-resize; }
 .module-box .handle.sw { left: -4px; bottom: -4px; cursor: nesw-resize; }
 .module-box .handle.nw { left: -4px; top: -4px; cursor: nwse-resize; }
+.module-box .rotate-handle {
+  position: absolute; left: 50%; top: -26px;
+  width: 14px; height: 14px; margin-left: -7px;
+  border-radius: 50%; background: #fff; border: 1px solid var(--accent);
+  opacity: 0; pointer-events: none; cursor: grab;
+  box-shadow: 0 0 6px rgba(var(--accent-rgb), .6);
+}
+.module-box .rotate-handle::before {
+  content: ''; position: absolute; left: 6px; top: 14px;
+  width: 1px; height: 10px; background: rgba(var(--accent-rgb), .8);
+}
+.module-box.selected .rotate-handle { opacity: 1; pointer-events: auto; }
+.module-box .rotate-handle:active { cursor: grabbing; }
 .module-box .resize-hint {
   position: absolute; right: 4px; bottom: 3px;
   width: 12px; height: 12px; opacity: .34; pointer-events: none;

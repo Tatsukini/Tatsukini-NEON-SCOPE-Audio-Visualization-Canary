@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Tatsukini
+﻿// Copyright (C) 2026 Tatsukini
 import { STAGE_W, STAGE_H, clamp, formatTC, formatShortTime, mixHex, withAlpha, automationValueAt, resolveThemeColors, hexAlpha, isHexColor, MODULE_DEFS } from './core.js';
 import { BackgroundRenderer } from './background.js';
 import { drawVisualModule } from './modules.js';
@@ -192,6 +192,7 @@ export class Visualizer {
         el.innerHTML = `
           <span class="handle nw"></span><span class="handle ne"></span>
           <span class="handle sw"></span><span class="handle se"></span>
+          <span class="rotate-handle" title="拖动旋转"></span>
           <div class="resize-hint"></div>`;
         el.addEventListener('pointerdown', (e) => this._beginDrag(e, mod.id, el));
         el.addEventListener('pointerenter', (e) => this._emitModulePointer(mod.id, 'enter', e));
@@ -204,6 +205,7 @@ export class Visualizer {
       el.style.width = `${mod.w / STAGE_W * 100}%`;
       el.style.height = `${mod.h / STAGE_H * 100}%`;
       el.style.display = mod.hidden ? 'none' : '';
+    el.style.transform = Number(mod.rotation) ? `rotate(${Number(mod.rotation)}deg)` : '';
       const selected = mod.id === this.state.selectedId;
       el.classList.toggle('selected', selected);
       el.style.zIndex = selected ? '12' : '1';
@@ -238,6 +240,43 @@ export class Visualizer {
     this.select(id);
     this._emitModulePointer(id, 'down', e);
     const handle = e.target.closest('.handle');
+    if (e.target.closest('.rotate-handle')) {
+      const rect0 = this.stage.getBoundingClientRect();
+      const cx = rect0.left + ((mod.x + mod.w / 2) / STAGE_W) * rect0.width;
+      const cy = rect0.top + ((mod.y + mod.h / 2) / STAGE_H) * rect0.height;
+      this.drag = {
+        id, mode: 'rotate', el,
+        pointerId: e.pointerId,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        centerX: cx,
+        centerY: cy,
+        startAngle: Math.atan2(e.clientY - cy, e.clientX - cx) * 180 / Math.PI,
+        startRotation: Number(mod.rotation) || 0,
+        scaleX: 1,
+        scaleY: 1,
+        moved: false,
+        point: { x: 0, y: 0 },
+      };
+      el.setPointerCapture?.(e.pointerId);
+      const moveRot = (ev) => this._moveDrag(ev);
+      const upRot = (ev) => {
+        if (!this.drag) return;
+        el.releasePointerCapture?.(ev.pointerId);
+        el.removeEventListener('pointermove', moveRot);
+        el.removeEventListener('pointerup', upRot);
+        el.removeEventListener('pointercancel', upRot);
+        const moved = this.drag.moved;
+        this.drag = null;
+        this._hideGuides();
+        this._emitModulePointer(id, 'up', ev);
+        if (moved) this.callbacks.onLayoutCommit?.(mod);
+      };
+      el.addEventListener('pointermove', moveRot);
+      el.addEventListener('pointerup', upRot);
+      el.addEventListener('pointercancel', upRot);
+      return;
+    }
     const mode = handle ? Array.from(handle.classList).find((c) => ['nw', 'ne', 'sw', 'se'].includes(c)) || 'move' : 'move';
     const rect = this.stage.getBoundingClientRect();
     this.drag = {
@@ -280,6 +319,17 @@ export class Visualizer {
     if (Math.abs(dx) > 0.6 || Math.abs(dy) > 0.6) d.moved = true;
 
     const snap = this.state.settings.snap;
+    if (d.mode === 'rotate') {
+      const angle = Math.atan2(e.clientY - d.centerY, e.clientX - d.centerX) * 180 / Math.PI;
+      let next = d.startRotation + (angle - d.startAngle);
+      if (snap) next = Math.round(next / 5) * 5;
+      while (next > 180) next -= 360;
+      while (next < -180) next += 360;
+      mod.rotation = Math.round(next);
+      d.el.style.transform = `rotate(${mod.rotation}deg)`;
+      this.callbacks.onModuleRotate?.({ id: mod.id, rotation: mod.rotation });
+      return;
+    }
     if (d.mode === 'move') {
       let nx = d.startX + dx;
       let ny = d.startY + dy;

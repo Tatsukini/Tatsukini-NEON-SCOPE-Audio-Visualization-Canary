@@ -1433,7 +1433,8 @@ class NeonScopeApp {
       callbacks: {
         onSelect: (id) => this._syncSelectionUI(id),
         onGeometry: (mod) => this._syncGeometryFields(mod),
-        onLayoutCommit: () => { this.state.preset = 'custom'; this._persist(); },
+        onLayoutCommit: () => { this.state.preset = 'custom'; this._recordModuleToCue?.(); this._persist(); },
+      onModuleRotate: () => { this._recordModuleToCue?.(); this._persist(); },
         onStageResize: () => { this.dom.stageDims.textContent = '1920 × 1080 / 16:9'; },
         onPreviewResize: ({ width, height }) => {
           this.dom.previewQuality.textContent = `${width} × ${height}`;
@@ -6990,6 +6991,34 @@ class NeonScopeApp {
       if (!(Number(cue.duration) > 0)) cue.duration = span;
     }
     return cue;
+  }
+
+  /**
+   * 舞台上拖动 / 旋转后，如果此刻选中的是「模块动作」，就把当前坐标与角度
+   * 记成当前播放时间上的关键帧 —— 首帧、末帧都由你在舞台上摆出来，
+   * 不用在编辑器里手输数值。
+   */
+  _recordModuleToCue() {
+    const cue = (this.state.animationCues || []).find((item) => item.id === this._tlSelectedId);
+    if (!cue || cue.type !== 'modfx') return;
+    const mod = (this.state.modules || []).find((item) => item.id === cue.params?.target);
+    if (!mod) return;
+    const t = Math.max(0, (this.audio?.getTime?.() || 0) - Number(cue.time || 0));
+    cue.keys = cue.keys && typeof cue.keys === 'object' ? cue.keys : {};
+    const setKey = (prop, value) => {
+      const list = Array.isArray(cue.keys[prop]) ? cue.keys[prop].slice() : [];
+      const index = list.findIndex((key) => Math.abs(Number(key.t) - t) < 0.05);
+      if (index >= 0) list[index] = { t, v: value };
+      else list.push({ t, v: value });
+      list.sort((a, b) => a.t - b.t);
+      cue.keys[prop] = list;
+    };
+    setKey('x', Number(mod.x) || 0);
+    setKey('y', Number(mod.y) || 0);
+    setKey('rotation', Number(mod.rotation) || 0);
+    if (!(Number(cue.duration) > 0)) cue.duration = Math.max(1, t + 0.5);
+    this._renderTimeline?.();
+    this._renderAnimationCues?.();
   }
 
   _insertActionFromBuilder() {
