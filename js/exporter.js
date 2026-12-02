@@ -333,11 +333,12 @@ export class VideoExporter {
         await new Promise((resolve) => requestAnimationFrame(resolve));
         const elapsed = (performance.now() - startedWall) / 1000;
         const due = Math.min(frameCount, Math.ceil(elapsed * fps + 0.0001));
-        while (sent < due) {
+        // 一次 rAF 最多抓一帧：以前一口气补多帧，抓到的是同一张画布的重复内容，
+        // 于是文件标 30fps、实际画面只有渲染器真正重绘的那几次（7~11fps）。
+        if (sent < due) {
           const image = readCtx.getImageData(0, 0, width, height);
-          const copy = new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength).slice();
-          pending.push(copy);
-          pendingBytes += copy.byteLength;
+          pending.push(image.data);
+          pendingBytes += image.data.byteLength;
           sent += 1;
           if (pending.length >= perChunk || pendingBytes >= chunkTarget) await flush();
         }
