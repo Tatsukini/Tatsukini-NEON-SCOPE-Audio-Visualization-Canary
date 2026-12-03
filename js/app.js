@@ -5321,6 +5321,8 @@ class NeonScopeApp {
           list: () => this._pluginRecords().map((p) => ({
             id: p.id, name: p.name, version: p.version,
             enabled: p.enabled !== false, source: p.source || '',
+            // 让管理器能看到每个插件声明的 API 版本，便于判断是否需要升级
+            apiVersion: Number(p.manifest?.apiVersion) || 2,
             modules: Array.isArray(p._modules) ? p._modules.length : (Number(p.moduleCount) || 0),
           })),
           install: async (source, kind = 'github') => {
