@@ -1,7 +1,7 @@
 ﻿// Copyright (C) 2026 Tatsukini
 export const APP_VERSION = '0.1.4';
 export const APP_CHANNEL = 'Alpha_Canary';
-export const APP_BUILD = '1202_30';
+export const APP_BUILD = '1202_31';
 // 自用 / dev 构建自带插件管理器；发布给用户的包由 build-native.ps1 -ForDistribution
 // 把它改成 false，程序本体不再带管理器，改由设置页下载。
 export const APP_ADDON_MANAGER_BUNDLED = true;
@@ -639,6 +639,13 @@ export const DEFAULT_SETTINGS = {
   chromaShakeNoise: 18,
   chromaShakeScan: 30,
   chromaShakeBorder: 20,
+  // 每个子效果都能单独关掉，不只是调烈度
+  chromaShakeJitterOn: true,
+  chromaShakeTearOn: true,
+  chromaShakeNoiseOn: true,
+  chromaShakeScanOn: true,
+  chromaShakeBorderOn: true,
+  chromaShakeSplit: 'rg',
   snap: true,
   editing: true,
   autoSave: true,

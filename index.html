@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
@@ -983,12 +983,25 @@
               </div>
               <div class="field-row">
                 <label class="field-label">方向 <output id="chromaShakeDirectionOut">0°</output></label>
+                <input id="chromaShakeDirection" type="range" min="-180" max="180" step="5" value="0" />
+              </div>
               <div class="field-row">
                 <label class="field-label">触发阈值（低频低于此值不触发） <output id="chromaShakeThresholdOut">22%</output></label>
                 <input id="chromaShakeThreshold" type="range" min="0" max="90" step="1" value="22" />
               </div>
-                <input id="chromaShakeDirection" type="range" min="-180" max="180" step="5" value="0" />
-              </div>
+              <label class="module-option-field"><span>通道分离</span>
+                <select id="chromaShakeSplit">
+                  <option value="rg">红 / 青</option>
+                  <option value="rb">红 / 蓝</option>
+                  <option value="gb">绿 / 蓝</option>
+                </select>
+              </label>
+              <p class="section-help">下面每一项都能单独关掉，关掉就是完全不参与计算（不是把烈度调小）。</p>
+              <label class="check-row"><input type="checkbox" id="chromaShakeJitterOn" checked /><span>随机抖动</span></label>
+              <label class="check-row"><input type="checkbox" id="chromaShakeTearOn" checked /><span>横向撕裂</span></label>
+              <label class="check-row"><input type="checkbox" id="chromaShakeNoiseOn" checked /><span>噪点</span></label>
+              <label class="check-row"><input type="checkbox" id="chromaShakeScanOn" checked /><span>扫描线</span></label>
+              <label class="check-row"><input type="checkbox" id="chromaShakeBorderOn" checked /><span>边框抖动</span></label>
               <p class="section-help">开启后每帧都作用，不用再在动画里挂「特效 → 色差震动」。动画动作里的同名特效仍可单独打点，两者叠加。</p>
             </div>
             <div class="setting-block">

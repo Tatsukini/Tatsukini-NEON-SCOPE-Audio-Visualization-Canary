@@ -1123,11 +1123,13 @@ export class Visualizer {
       params: {
         amount,
         direction: s.chromaShakeDirection ?? 0,
-        jitter: (Number(s.chromaShakeJitter ?? 45) || 0) * drive,
-        tear: (Number(s.chromaShakeTear ?? 25) || 0) * drive,
-        noise: (Number(s.chromaShakeNoise ?? 18) || 0) * drive,
-        scan: (Number(s.chromaShakeScan ?? 30) || 0) * drive,
-        border: (Number(s.chromaShakeBorder ?? 20) || 0) * drive,
+        split: ['rg', 'rb', 'gb'].includes(String(s.chromaShakeSplit)) ? String(s.chromaShakeSplit) : 'rg',
+        // 子效果开关：关掉就直接给 0，完全不参与计算
+        jitter: s.chromaShakeJitterOn === false ? 0 : (Number(s.chromaShakeJitter ?? 45) || 0) * drive,
+        tear: s.chromaShakeTearOn === false ? 0 : (Number(s.chromaShakeTear ?? 25) || 0) * drive,
+        noise: s.chromaShakeNoiseOn === false ? 0 : (Number(s.chromaShakeNoise ?? 18) || 0) * drive,
+        scan: s.chromaShakeScanOn === false ? 0 : (Number(s.chromaShakeScan ?? 30) || 0) * drive,
+        border: s.chromaShakeBorderOn === false ? 0 : (Number(s.chromaShakeBorder ?? 20) || 0) * drive,
         sensitivity: 100,
       },
     };

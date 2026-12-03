@@ -1042,6 +1042,10 @@ class NeonScopeApp {
       chromaShakeAmountOut: $('#chromaShakeAmountOut'), chromaShakeDirection: $('#chromaShakeDirection'),
       chromaShakeDirectionOut: $('#chromaShakeDirectionOut'),
       chromaShakeThreshold: $('#chromaShakeThreshold'), chromaShakeThresholdOut: $('#chromaShakeThresholdOut'),
+      chromaShakeSplit: $('#chromaShakeSplit'),
+      chromaShakeJitterOn: $('#chromaShakeJitterOn'), chromaShakeTearOn: $('#chromaShakeTearOn'),
+      chromaShakeNoiseOn: $('#chromaShakeNoiseOn'), chromaShakeScanOn: $('#chromaShakeScanOn'),
+      chromaShakeBorderOn: $('#chromaShakeBorderOn'),
       exportModal: $('#exportModal'), exportSetup: $('#exportSetup'), exportProgress: $('#exportProgress'),
       startExportBtn: $('#startExportBtn'), cancelExportBtn: $('#cancelExportBtn'), qualityGrid: $('#qualityGrid'),
       fpsSeg: $('#fpsSeg'), formatSeg: $('#formatSeg'), bitrateSelect: $('#bitrateSelect'), rangeSelect: $('#rangeSelect'),
@@ -1765,6 +1769,17 @@ class NeonScopeApp {
     d.chromaShakeThreshold?.addEventListener('input', () => {
       this.state.settings.chromaShakeThreshold = clamp(Number(d.chromaShakeThreshold.value) || 0, 0, 90);
       d.chromaShakeThresholdOut.textContent = `${this.state.settings.chromaShakeThreshold}%`;
+      this._persist();
+    });
+    for (const key of ['chromaShakeJitterOn', 'chromaShakeTearOn', 'chromaShakeNoiseOn', 'chromaShakeScanOn', 'chromaShakeBorderOn']) {
+      d[key]?.addEventListener('change', () => {
+        this.state.settings[key] = d[key].checked;
+        this._persist();
+      });
+    }
+    d.chromaShakeSplit?.addEventListener('change', () => {
+      const value = d.chromaShakeSplit.value;
+      this.state.settings.chromaShakeSplit = ['rg', 'rb', 'gb'].includes(value) ? value : 'rg';
       this._persist();
     });
     d.chromaShakeDirection?.addEventListener('input', () => {
@@ -10978,6 +10993,10 @@ class NeonScopeApp {
     if (d.chromaShakeDirectionOut) d.chromaShakeDirectionOut.textContent = `${s.chromaShakeDirection ?? 0}°`;
     if (d.chromaShakeThreshold) d.chromaShakeThreshold.value = String(s.chromaShakeThreshold ?? 22);
     if (d.chromaShakeThresholdOut) d.chromaShakeThresholdOut.textContent = `${s.chromaShakeThreshold ?? 22}%`;
+    if (d.chromaShakeSplit) d.chromaShakeSplit.value = ['rg', 'rb', 'gb'].includes(String(s.chromaShakeSplit)) ? String(s.chromaShakeSplit) : 'rg';
+    for (const key of ['chromaShakeJitterOn', 'chromaShakeTearOn', 'chromaShakeNoiseOn', 'chromaShakeScanOn', 'chromaShakeBorderOn']) {
+      if (d[key]) d[key].checked = s[key] !== false;
+    }
     d.autoSave.checked = s.autoSave;
     if (d.autoSaveIntervalInput) d.autoSaveIntervalInput.value = String(s.autoSaveInterval ?? 360);
     if (d.restoreAutosaveToggle) d.restoreAutosaveToggle.checked = s.restoreAutosave === true;
