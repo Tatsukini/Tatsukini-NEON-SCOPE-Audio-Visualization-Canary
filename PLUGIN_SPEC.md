@@ -1,4 +1,4 @@
-# NEON//SCOPE 插件规范
+﻿# NEON//SCOPE 插件规范
 
 版本：`1`（apiVersion = 1）  
 适用范围：NEON//SCOPE 桌面版 / 浏览器版插件管理器
@@ -354,6 +354,9 @@ context.registerInspectorSection({
 });
 ```
 
+- **`placement`（可选，`'section'` | `'inline'`）**：`'section'` 为默认，单独成一块；`'inline'` 表示这是对「模块外观」的追加设置，渲染在外观面板内部、带分割线。
+- **板块头部由宿主渲染**：插件只提供 `label`（标题）与 `code`（右侧小字），宿主统一套 `.section-head`（inline 时套 `.section-head.section-subhead`）。插件**不得**自己画标题或引入自定义头部样式，否则会和其它板块对不齐。
+- 不传 `label` 时宿主不渲染头部，只渲染内容区（用于纯追加字段）。
 - 面板只在**选中模块时**显示，取消选中会清空。
 - 重新选模块、刷新、插件重载都会重新 `mount`，所以面板内部状态请自己存在 `context.storage` 里，不要依赖 DOM。
 - `updateModule(id, patch)` 只放行外观与几何字段：`x` / `y` / `w` / `h` / `opacity` / `bgOpacity` / `chartOpacity` / `rotation` / `color` / `hidden`，越界值会被钳制到舞台范围内，其余字段一律忽略。

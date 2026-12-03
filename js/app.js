@@ -4653,14 +4653,15 @@ class NeonScopeApp {
     for (const [pluginId, sections] of this._pluginSections) {
       if (!this._pluginRuntimes.has(pluginId)) continue;
       for (const section of sections) {
+        // placement: 'section'（默认）单独成块；'inline' 追加进「模块外观」面板内部。
+        // 头部一律由宿主渲染，插件只提供 label / code 文本，禁止自带样式。
+        const inline = section.placement === 'inline';
         const wrap = document.createElement('div');
-        // 作为「模块外观」的追加设置出现：细分割线 + 小标题，不另起一个板块
-        wrap.className = 'plugin-inset-section';
+        wrap.className = inline ? 'plugin-inset-section' : 'inspector-section plugin-inspector-section';
         wrap.dataset.pluginSection = `${pluginId}:${section.id}`;
         if (section.label) {
           const head = document.createElement('div');
-          // 用宿主自带的 .section-head，标题与小字角标才能和其它板块严格对齐
-          head.className = 'section-head';
+          head.className = inline ? 'section-head section-subhead' : 'section-head';
           const title = document.createElement('span');
           title.textContent = section.label;
           head.appendChild(title);

@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   --accent: #ff4f8b;
   --accent-rgb: 255, 79, 139;
   --accent-solid: #ff4f8b;
@@ -3125,11 +3125,16 @@ body[data-ui-mode="light"] .shortcut-search input { color: #3a304f; }
 }
 .module-option-textarea textarea:focus { border-color: rgba(var(--accent-rgb), .4); outline: none; }
 
-/* 插件追加到「模块外观」里的设置：细分割线 + 小标题，不另起板块 */
+/* 插件追加到「模块外观」里的设置：细分割线 + 标准小标题，不另起板块 */
 .plugin-inset-section {
   margin-top: 14px;
   padding-top: 12px;
   border-top: 1px solid rgba(255, 255, 255, .08);
 }
+
+/* inline 板块沿用 .section-head 的排版，只把字号/间距压一档，保持同一条基线 */
+.section-head.section-subhead { margin-bottom: 8px; }
+.section-head.section-subhead > span { font-size: 10px; letter-spacing: .06em; color: #c9b8c2; }
+.section-head.section-subhead > em { font-size: 7px; letter-spacing: .16em; }
 
 .plugin-inset-section .plugin-section-body { display: grid; gap: 10px; }
