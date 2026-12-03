@@ -1,4 +1,4 @@
-﻿// Copyright (C) 2026 Tatsukini
+// Copyright (C) 2026 Tatsukini
 import {
   STAGE_W, STAGE_H, MODULE_DEFS, MODULE_ORDER, DEFAULT_SETTINGS,
   EXPORT_QUALITIES, LAYOUT_PRESETS, makeStudioLayout, makeScopeLayout, makeMinimalLayout,
@@ -4638,6 +4638,12 @@ class NeonScopeApp {
   _renderPluginInspectorSections() {
     const host = this.dom.pluginInspectorSections;
     if (!host) return;
+    // 插件设置是「模块外观」的追加项，不另起板块：把它挪进外观面板末尾
+    const appearanceHead = document.querySelector('[data-i18n="inspector.appearance"]');
+    const appearanceSection = appearanceHead?.closest('.inspector-section');
+    if (appearanceSection && host.parentElement !== appearanceSection) {
+      appearanceSection.appendChild(host);
+    }
     const mod = this._selected();
     if (!mod || !this._pluginSections.size) {
       host.innerHTML = '';
@@ -4648,18 +4654,25 @@ class NeonScopeApp {
       if (!this._pluginRuntimes.has(pluginId)) continue;
       for (const section of sections) {
         const wrap = document.createElement('div');
-        wrap.className = 'inspector-section plugin-inspector-section';
+        // 作为「模块外观」的追加设置出现：细分割线 + 小标题，不另起一个板块
+        wrap.className = 'plugin-inset-section';
         wrap.dataset.pluginSection = `${pluginId}:${section.id}`;
-        const head = document.createElement('div');
-        head.className = 'section-head';
-        const title = document.createElement('span');
-        title.textContent = section.label;
-        const code = document.createElement('em');
-        code.textContent = section.code;
-        head.append(title, code);
+        if (section.label) {
+          const head = document.createElement('div');
+          head.className = 'plugin-inset-head';
+          const title = document.createElement('span');
+          title.textContent = section.label;
+          head.appendChild(title);
+          if (section.code) {
+            const code = document.createElement('em');
+            code.textContent = section.code;
+            head.appendChild(code);
+          }
+          wrap.appendChild(head);
+        }
         const body = document.createElement('div');
         body.className = 'plugin-section-body';
-        wrap.append(head, body);
+        wrap.appendChild(body);
         host.appendChild(wrap);
         try {
           section.mount({
