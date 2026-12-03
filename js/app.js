@@ -1041,6 +1041,7 @@ class NeonScopeApp {
       chromaShakeToggle: $('#chromaShakeToggle'), chromaShakeAmount: $('#chromaShakeAmount'),
       chromaShakeAmountOut: $('#chromaShakeAmountOut'), chromaShakeDirection: $('#chromaShakeDirection'),
       chromaShakeDirectionOut: $('#chromaShakeDirectionOut'),
+      chromaShakeThreshold: $('#chromaShakeThreshold'), chromaShakeThresholdOut: $('#chromaShakeThresholdOut'),
       exportModal: $('#exportModal'), exportSetup: $('#exportSetup'), exportProgress: $('#exportProgress'),
       startExportBtn: $('#startExportBtn'), cancelExportBtn: $('#cancelExportBtn'), qualityGrid: $('#qualityGrid'),
       fpsSeg: $('#fpsSeg'), formatSeg: $('#formatSeg'), bitrateSelect: $('#bitrateSelect'), rangeSelect: $('#rangeSelect'),
@@ -1759,6 +1760,11 @@ class NeonScopeApp {
     d.chromaShakeAmount?.addEventListener('input', () => {
       this.state.settings.chromaShakeAmount = clamp(Number(d.chromaShakeAmount.value) || 0, 0, 100);
       d.chromaShakeAmountOut.textContent = String(this.state.settings.chromaShakeAmount);
+      this._persist();
+    });
+    d.chromaShakeThreshold?.addEventListener('input', () => {
+      this.state.settings.chromaShakeThreshold = clamp(Number(d.chromaShakeThreshold.value) || 0, 0, 90);
+      d.chromaShakeThresholdOut.textContent = `${this.state.settings.chromaShakeThreshold}%`;
       this._persist();
     });
     d.chromaShakeDirection?.addEventListener('input', () => {
@@ -10970,6 +10976,8 @@ class NeonScopeApp {
     if (d.chromaShakeAmountOut) d.chromaShakeAmountOut.textContent = String(s.chromaShakeAmount ?? 40);
     if (d.chromaShakeDirection) d.chromaShakeDirection.value = String(s.chromaShakeDirection ?? 0);
     if (d.chromaShakeDirectionOut) d.chromaShakeDirectionOut.textContent = `${s.chromaShakeDirection ?? 0}°`;
+    if (d.chromaShakeThreshold) d.chromaShakeThreshold.value = String(s.chromaShakeThreshold ?? 22);
+    if (d.chromaShakeThresholdOut) d.chromaShakeThresholdOut.textContent = `${s.chromaShakeThreshold ?? 22}%`;
     d.autoSave.checked = s.autoSave;
     if (d.autoSaveIntervalInput) d.autoSaveIntervalInput.value = String(s.autoSaveInterval ?? 360);
     if (d.restoreAutosaveToggle) d.restoreAutosaveToggle.checked = s.restoreAutosave === true;

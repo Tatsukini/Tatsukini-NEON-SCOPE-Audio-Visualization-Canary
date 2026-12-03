@@ -1,4 +1,4 @@
-﻿// Copyright (C) 2026 Tatsukini
+// Copyright (C) 2026 Tatsukini
 import { STAGE_W, STAGE_H, clamp, formatTC, formatShortTime, mixHex, withAlpha, automationValueAt, resolveThemeColors, hexAlpha, isHexColor, MODULE_DEFS } from './core.js';
 import { BackgroundRenderer } from './background.js';
 import { drawVisualModule } from './modules.js';
@@ -1110,19 +1110,28 @@ export class Visualizer {
    */
   /** 设置里的常驻「色差震动」：复用动画动作那套绘制，参数来自设置。 */
   _drawPersistentChromaShake(ctx, w, h, frame, s) {
+    // 只吃低频（鼓点）：低于阈值完全不画，过阈值后按 0.45 次幂拉起来。
+    const bass = clamp(Number(frame?.low) || 0, 0, 1);
+    const gate = clamp(Number(s.chromaShakeThreshold ?? 22), 0, 90) / 100;
+    const raw = clamp((bass - gate) / Math.max(0.05, 1 - gate), 0, 1);
+    if (raw <= 0) return;
+    const drive = Math.pow(raw, 0.45);
+    if (drive <= 0.01) return;
+    const amount = clamp((Number(s.chromaShakeAmount ?? 40) || 0) * drive, 0, 100);
+    if (amount <= 0.5) return;
     const cue = {
       params: {
-        amount: s.chromaShakeAmount ?? 40,
+        amount,
         direction: s.chromaShakeDirection ?? 0,
-        jitter: s.chromaShakeJitter ?? 45,
-        tear: s.chromaShakeTear ?? 25,
-        noise: s.chromaShakeNoise ?? 18,
-        scan: s.chromaShakeScan ?? 30,
-        border: s.chromaShakeBorder ?? 20,
+        jitter: (Number(s.chromaShakeJitter ?? 45) || 0) * drive,
+        tear: (Number(s.chromaShakeTear ?? 25) || 0) * drive,
+        noise: (Number(s.chromaShakeNoise ?? 18) || 0) * drive,
+        scan: (Number(s.chromaShakeScan ?? 30) || 0) * drive,
+        border: (Number(s.chromaShakeBorder ?? 20) || 0) * drive,
         sensitivity: 100,
       },
     };
-    this._drawChromaShake(ctx, w, h, cue, frame, (prop, fallback) => fallback, 1);
+    this._drawChromaShake(ctx, w, h, cue, frame, (prop, fallback) => fallback, Math.min(1, 0.35 + drive * 0.65));
   }
 
   _drawChromaShake(ctx, w, h, cue, frame, auto, alpha) {

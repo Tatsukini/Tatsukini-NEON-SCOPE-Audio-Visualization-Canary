@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
@@ -983,6 +983,10 @@
               </div>
               <div class="field-row">
                 <label class="field-label">方向 <output id="chromaShakeDirectionOut">0°</output></label>
+              <div class="field-row">
+                <label class="field-label">触发阈值（低频低于此值不触发） <output id="chromaShakeThresholdOut">22%</output></label>
+                <input id="chromaShakeThreshold" type="range" min="0" max="90" step="1" value="22" />
+              </div>
                 <input id="chromaShakeDirection" type="range" min="-180" max="180" step="5" value="0" />
               </div>
               <p class="section-help">开启后每帧都作用，不用再在动画里挂「特效 → 色差震动」。动画动作里的同名特效仍可单独打点，两者叠加。</p>
