@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Tatsukini
+﻿// Copyright (C) 2026 Tatsukini
 import {
   STAGE_W, STAGE_H, MODULE_DEFS, MODULE_ORDER, DEFAULT_SETTINGS,
   EXPORT_QUALITIES, LAYOUT_PRESETS, makeStudioLayout, makeScopeLayout, makeMinimalLayout,
@@ -1043,6 +1043,7 @@ class NeonScopeApp {
       chromaShakeDirectionOut: $('#chromaShakeDirectionOut'),
       chromaShakeThreshold: $('#chromaShakeThreshold'), chromaShakeThresholdOut: $('#chromaShakeThresholdOut'),
       chromaShakeSplit: $('#chromaShakeSplit'),
+      chromaShakeSpread: $('#chromaShakeSpread'), chromaShakeSpreadOut: $('#chromaShakeSpreadOut'),
       chromaShakeJitterOn: $('#chromaShakeJitterOn'), chromaShakeTearOn: $('#chromaShakeTearOn'),
       chromaShakeNoiseOn: $('#chromaShakeNoiseOn'), chromaShakeScanOn: $('#chromaShakeScanOn'),
       chromaShakeBorderOn: $('#chromaShakeBorderOn'),
@@ -1777,6 +1778,11 @@ class NeonScopeApp {
         this._persist();
       });
     }
+    d.chromaShakeSpread?.addEventListener('input', () => {
+      this.state.settings.chromaShakeSpread = clamp(Number(d.chromaShakeSpread.value) || 0, 0, 180);
+      d.chromaShakeSpreadOut.textContent = this.state.settings.chromaShakeSpread + '°';
+      this._persist();
+    });
     d.chromaShakeSplit?.addEventListener('change', () => {
       const value = d.chromaShakeSplit.value;
       this.state.settings.chromaShakeSplit = ['rg', 'rb', 'gb'].includes(value) ? value : 'rg';
@@ -10993,6 +10999,8 @@ class NeonScopeApp {
     if (d.chromaShakeDirectionOut) d.chromaShakeDirectionOut.textContent = `${s.chromaShakeDirection ?? 0}°`;
     if (d.chromaShakeThreshold) d.chromaShakeThreshold.value = String(s.chromaShakeThreshold ?? 22);
     if (d.chromaShakeThresholdOut) d.chromaShakeThresholdOut.textContent = `${s.chromaShakeThreshold ?? 22}%`;
+    if (d.chromaShakeSpread) d.chromaShakeSpread.value = String(s.chromaShakeSpread ?? 0);
+    if (d.chromaShakeSpreadOut) d.chromaShakeSpreadOut.textContent = (s.chromaShakeSpread ?? 0) + '°';
     if (d.chromaShakeSplit) d.chromaShakeSplit.value = ['rg', 'rb', 'gb'].includes(String(s.chromaShakeSplit)) ? String(s.chromaShakeSplit) : 'rg';
     for (const key of ['chromaShakeJitterOn', 'chromaShakeTearOn', 'chromaShakeNoiseOn', 'chromaShakeScanOn', 'chromaShakeBorderOn']) {
       if (d[key]) d[key].checked = s[key] !== false;

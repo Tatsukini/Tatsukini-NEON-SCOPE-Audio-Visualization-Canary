@@ -1124,6 +1124,7 @@ export class Visualizer {
         amount,
         direction: s.chromaShakeDirection ?? 0,
         split: ['rg', 'rb', 'gb'].includes(String(s.chromaShakeSplit)) ? String(s.chromaShakeSplit) : 'rg',
+        spread: clamp(Number(s.chromaShakeSpread ?? 0), 0, 180),
         // 子效果开关：关掉就直接给 0，完全不参与计算
         jitter: s.chromaShakeJitterOn === false ? 0 : (Number(s.chromaShakeJitter ?? 45) || 0) * drive,
         tear: s.chromaShakeTearOn === false ? 0 : (Number(s.chromaShakeTear ?? 25) || 0) * drive,
@@ -1188,7 +1189,11 @@ export class Visualizer {
       tctx.fillRect(0, 0, w, h);
       tctx.globalCompositeOperation = 'source-over';
       const sign = i === 0 ? 1 : -1;
-      ctx.drawImage(tint, sign * dx, sign * dy, w, h);
+      // 色差角度：两个色通道各偏转 spread/2，偏移方向就此张开成一个角度
+      const spreadRad = ((Number(p.spread) || 0) * Math.PI) / 360;
+      const cosS = Math.cos(spreadRad);
+      const sinS = Math.sin(spreadRad);
+      ctx.drawImage(tint, sign * (dx * cosS - dy * sinS), sign * (dx * sinS + dy * cosS), w, h);
     }
     ctx.restore();
 
