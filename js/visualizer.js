@@ -12,7 +12,7 @@ const STATIC_MODULE_TYPES = new Set(['basicInfo']);
 const SLOW_MODULE_TYPES = new Set(['spectrogram', 'pianoRoll', 'peakSlope', 'stereoField', 'waveform', 'chladni']);
 
 export class Visualizer {
-  constructor({ canvas, stage, overlay, guideV, guideH, engine, state, callbacks = {} }) {
+  constructor({ canvas, stage, overlay, guideV, guideH, engine, state, callbacks = {}, hookEmit = null }) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
     this.stage = stage;
@@ -22,6 +22,8 @@ export class Visualizer {
     this.engine = engine;
     this.state = state;
     this.callbacks = callbacks;
+    // 插件钩子：渲染层的命名时机（renderer:frame:before / renderer:frame:after 等）
+    this.hookEmit = typeof hookEmit === 'function' ? hookEmit : null;
     this.states = new Map();
     this.moduleLayers = new Map();
     this.nodeLayers = new Map();
@@ -686,6 +688,8 @@ export class Visualizer {
     const ctx = this.ctx;
     const w = STAGE_W, h = STAGE_H;
     const s = this.state.settings;
+    // 插件钩子：渲染整帧前 / 后（插件只能在这里介入，不改宿主代码）
+    this.hookEmit?.('renderer:frame:before', { ctx, w, h, frame, settings: s });
     const palette = this._stagePalette(frame.time);
     ctx.setTransform(this.canvas.width / w, 0, 0, this.canvas.height / h, 0, 0);
     ctx.clearRect(0, 0, w, h);
@@ -743,6 +747,7 @@ export class Visualizer {
     this._drawMotionOverlay(ctx, w, h, frame, s);
 
     if (this.exportMode && s.watermark) this._drawWatermark(ctx, w, h, frame);
+    this.hookEmit?.('renderer:frame:after', { ctx, w, h, frame, settings: s });
   }
 
   _drawInfoCard(ctx, w, h) {

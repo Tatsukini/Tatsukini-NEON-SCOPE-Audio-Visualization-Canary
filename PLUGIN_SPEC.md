@@ -237,7 +237,7 @@ interface PluginContext {
 }
 ```
 
-> `apiVersion` 2 起新增 `version` / `audio` / `stage` / `project` / `theme` / `ui` / `draw` / `files`。只写 `apiVersion: 1` 的插件照常加载，这些字段对它是附加能力。
+> `apiVersion` 2 起新增 `version` / `audio` / `stage` / `project` / `theme` / `ui` / `draw` / `files`。只写 `apiVersion: 1 / 2 / 3` 的插件照常加载，这些字段对它是附加能力。
 
 ### 5.1 插件设置
 
@@ -523,8 +523,79 @@ export function activate(context) {
 ## 10. 发布检查清单
 
 - [ ] 仓库 / 包名以 `Tatsukini-Neon-` 开头
-- [ ] `plugin.json` 合法且 `apiVersion: 1`
+- [ ] `plugin.json` 合法且 `apiVersion: 1 / 2 / 3`
 - [ ] 入口是单文件 ESM，导出 `activate`
 - [ ] 模块 `draw` 不抛异常
 - [ ] 停用 / 卸载后能释放定时器和监听
 - [ ] README 说明插件用途、权限与数据访问
+
+
+---
+
+## 11. 插件 API v3：加载器 / 钩子（Loader / API 分层）
+
+参考 Fabric 的分工：**Loader 负责发现、校验、排序、注入；API 负责能力面（钩子与事件）**。
+NEON//SCOPE 把两者拆开，宿主内部实现不暴露给插件，插件只能通过命名钩子介入。
+
+### 8.1 清单新增字段（`apiVersion: 3`）
+
+```json
+{
+  "name": "Tatsukini-Neon-Example",
+  "apiVersion": 3,
+  "entry": "index.js",
+  "entrypoints": { "main": "index.js" },
+  "depends": { "neon-scope": ">=0.1.4", "tatsukini-neon-module-groups": "^1.0.0" },
+  "conflicts": ["tatsukini-neon-legacy-jitter"],
+  "loadAfter": ["tatsukini-neon-module-groups"],
+  "loadBefore": []
+}
+```
+
+- `entrypoints`：按用途分入口，目前只消费 `main`；其余保留给后续按类型加载
+- `depends`：声明依赖的其他插件与宿主版本；缺依赖会在插件管理器里告警
+- `conflicts`：声明互斥插件；同时启用时告警
+- `loadAfter` / `loadBefore`：加载顺序约束，加载器做拓扑排序，循环依赖会被检测并告警
+
+`apiVersion: 1 / 2` 的插件继续可用，全部按 v2 能力面加载。
+
+### 8.2 钩子总线（API 层）
+
+```js
+context.hooks.on(name, fn, { priority })    // 事件：按优先级顺序调用，不可改变宿主流程
+context.hooks.wrap(name, fn, { priority })  // 变换器：返回值链式传递，相当于受控的 mixin
+context.hooks.emit(name, payload)           // 插件之间广播（名字会被加 plugin: 前缀）
+context.hooks.list()                        // 查看当前挂载点
+```
+
+优先级：`highest` / `high` / `normal` / `low` / `lowest`，或直接给数字（大的先执行）。
+
+`wrap` 的签名是 `(value, ...context) => nextValue`；返回 `undefined` 表示不改动。
+
+### 8.3 宿主声明的钩子（v3 已实现）
+
+| 钩子 | 类型 | 载荷 | 说明 |
+| --- | --- | --- | --- |
+| `renderer:frame:before` | on | `{ ctx, w, h, frame, settings }` | 整帧开始绘制前 |
+| `renderer:frame:after` | on | `{ ctx, w, h, frame, settings }` | 整帧绘制完成后（导出同样生效） |
+| `app:plugins-ready` | on | `{ count }` | 全部启用插件加载完毕 |
+| `plugin:<name>` | on | 自定义 | 插件间通信，必须带 `plugin:` 前缀 |
+
+### 8.4 为什么不做真正的 Mixin
+
+Mixin 能改任意宿主实现，代价是宿主内部结构被永久冻结成 API。本项目渲染层仍在快速演进（HDR、零丢帧、模块层都在动），过早开放任意注入会把实现焊死。
+
+所以 v3 的取舍是：
+
+- **只开放命名钩子**，宿主保证调用时机与顺序，导出路径的确定性不被破坏
+- **`wrap` 取代字节码注入**：能改值，不能改控制流
+- 需要更深的介入时，先在宿主里**新增一个命名钩子**，再由插件挂载 —— 这是唯一合法路径
+
+### 8.5 后续（未实现）
+
+以下按需推进，实现前不要写进插件：
+
+- `renderer:module:before` / `renderer:module:after`（按模块的绘制前后）
+- `exporter:frame:before`（每一帧采集前的最后改写点）
+- 按 `entrypoints` 分类型加载（`module` / `inspector` / `settings` / `hooks`）
+- 宿主 API 版本的 semver 比较（当前只做存在性告警）

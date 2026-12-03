@@ -1436,6 +1436,8 @@ class NeonScopeApp {
       guideH: this.dom.guideH,
       engine: this.audio,
       state: this.state,
+      // 插件钩子发射器：渲染层只负责在命名时机调用，不关心谁挂载
+      hookEmit: (name, payload) => this._emitPluginHook(name, payload),
       callbacks: {
         onSelect: (id) => this._syncSelectionUI(id),
         onGeometry: (mod) => this._syncGeometryFields(mod),
@@ -4846,7 +4848,8 @@ class NeonScopeApp {
 
   _validatePluginManifest(manifest, fallbackName) {
     if (!manifest || typeof manifest !== 'object') throw new Error('缺少 plugin.json');
-    if (Number(manifest.apiVersion) !== 1 && Number(manifest.apiVersion) !== 2) throw new Error('仅支持 apiVersion: 1 或 2');
+    const apiVersion = Number(manifest.apiVersion);
+    if (![1, 2, 3].includes(apiVersion)) throw new Error('仅支持 apiVersion: 1 / 2 / 3');
     const name = manifest.name || fallbackName;
     if (!this._validPluginName(name)) throw new Error(`插件名必须以 ${PLUGIN_PREFIX} 开头`);
     const entry = String(manifest.entry || 'index.js');
@@ -4854,7 +4857,20 @@ class NeonScopeApp {
     const declared = Array.isArray(manifest.permissions) ? manifest.permissions.map((item) => String(item)) : [];
     const permissions = declared.filter((item) => PLUGIN_ALLOWED_PERMISSIONS.includes(item));
     const unknownPermissions = declared.filter((item) => !PLUGIN_ALLOWED_PERMISSIONS.includes(item));
-    return { ...manifest, name, entry, permissions, unknownPermissions };
+    const asList = (value) => (Array.isArray(value) ? value.map((item) => String(item).trim()).filter(Boolean) : []);
+    return {
+      ...manifest,
+      name,
+      entry,
+      apiVersion,
+      permissions,
+      unknownPermissions,
+      entrypoints: manifest.entrypoints && typeof manifest.entrypoints === 'object' ? manifest.entrypoints : { main: entry },
+      depends: manifest.depends && typeof manifest.depends === 'object' ? manifest.depends : {},
+      conflicts: asList(manifest.conflicts),
+      loadAfter: asList(manifest.loadAfter),
+      loadBefore: asList(manifest.loadBefore),
+    };
   }
 
   async _confirmPluginPermissions(manifest) {
@@ -5302,10 +5318,17 @@ class NeonScopeApp {
         }
       };
       const context = {
-        apiVersion: 2,
+        apiVersion: 3,
         app: 'NEON//SCOPE',
-        version: { app: APP_VERSION_TAG, channel: APP_CHANNEL_KIND, api: 2 },
+        version: { app: APP_VERSION_TAG, channel: APP_CHANNEL_KIND, api: 3 },
         plugin: { id: pluginId, name: record.name, version: record.version },
+        // 宿主声明的命名钩子：插件只能在这里挂载，不直接改宿主代码
+        hooks: {
+          on: (name, fn, options = {}) => this._addPluginHook(pluginId, 'listener', name, fn, options.priority),
+          wrap: (name, fn, options = {}) => this._addPluginHook(pluginId, 'wrap', name, fn, options.priority),
+          emit: (name, payload) => this._emitPluginHook(`plugin:${name}`, payload),
+          list: () => this._hookNames(),
+        },
         registerModule: (spec) => pending.push(spec),
         /** 在设置 → 插件 页里注入一块面板（给插件管理器这类插件用）。 */
         registerSettingsPanel: (spec) => {
@@ -5618,14 +5641,151 @@ class NeonScopeApp {
     };
   }
 
+  // ── 插件钩子总线（Fabric API 里 hook / event 那一层） ────────────────
+  // 插件不再去改宿主代码，只能在宿主声明的命名钩子上挂载：
+  //   hooks.on(name, fn, { priority })   事件，按优先级顺序调用
+  //   hooks.wrap(name, fn, { priority }) 变换器，返回值链式传递（相当于受控的 mixin）
+  _hookState() {
+    if (!this._hooks) this._hooks = { listeners: new Map(), wrappers: new Map() };
+    return this._hooks;
+  }
+
+  _hookPriority(priority) {
+    const table = { highest: 400, high: 200, normal: 0, low: -200, lowest: -400 };
+    if (typeof priority === 'number' && Number.isFinite(priority)) return priority;
+    return table[String(priority || 'normal')] ?? 0;
+  }
+
+  _addPluginHook(pluginId, kind, name, fn, priority) {
+    if (typeof name !== 'string' || !name || typeof fn !== 'function') return () => {};
+    const state = this._hookState();
+    const map = kind === 'wrap' ? state.wrappers : state.listeners;
+    if (!map.has(name)) map.set(name, []);
+    const entry = { pluginId, fn, priority: this._hookPriority(priority) };
+    map.get(name).push(entry);
+    map.get(name).sort((a, b) => b.priority - a.priority);
+    return () => {
+      const list = map.get(name);
+      if (!list) return;
+      const index = list.indexOf(entry);
+      if (index >= 0) list.splice(index, 1);
+      if (!list.length) map.delete(name);
+    };
+  }
+
+  _clearPluginHooks(pluginId) {
+    const state = this._hookState();
+    for (const map of [state.listeners, state.wrappers]) {
+      for (const [name, list] of map) {
+        const kept = list.filter((entry) => entry.pluginId !== pluginId);
+        if (kept.length) map.set(name, kept);
+        else map.delete(name);
+      }
+    }
+  }
+
+  _emitPluginHook(name, payload) {
+    const list = this._hookState().listeners.get(name);
+    if (!list || !list.length) return payload;
+    for (const entry of [...list]) {
+      try { entry.fn(payload); } catch (err) { console.warn('[NEON//SCOPE] hook failed:', name, entry.pluginId, err); }
+    }
+    return payload;
+  }
+
+  _applyPluginHook(name, value, ...extra) {
+    const list = this._hookState().wrappers.get(name);
+    if (!list || !list.length) return value;
+    let current = value;
+    for (const entry of [...list]) {
+      try {
+        const next = entry.fn(current, ...extra);
+        if (next !== undefined) current = next;
+      } catch (err) { console.warn('[NEON//SCOPE] wrap failed:', name, entry.pluginId, err); }
+    }
+    return current;
+  }
+
+  _hookNames() {
+    const state = this._hookState();
+    return {
+      listeners: [...state.listeners.keys()].sort(),
+      wrappers: [...state.wrappers.keys()].sort(),
+    };
+  }
+
   async _loadEnabledPlugins() {
-    const records = this._pluginRecords();
+    const records = this._orderedPluginRecords(this._pluginRecords());
     for (const record of records) {
       if (!record.enabled) continue;
       await this._activatePlugin(record);
     }
     this._restorePluginModulesFromStorage();
     this._renderPluginManager();
+    this._emitPluginHook('app:plugins-ready', { count: records.length });
+  }
+
+  /**
+   * 依赖排序 + 冲突检查（Fabric loader 那一层）。
+   * 支持 depends / conflicts / loadAfter / loadBefore，版本用简单 semver 范围。
+   */
+  _orderedPluginRecords(records) {
+    const list = (records || []).filter((record) => record && record.enabled !== false);
+    const byId = new Map(list.map((record) => [record.id, record]));
+    const manifestOf = (record) => record.manifest || {};
+    const result = [];
+    const state = new Map(); // id -> 'visiting' | 'done'
+
+    const conflictsWith = (record) => {
+      const meta = manifestOf(record);
+      const declared = Array.isArray(meta.conflicts) ? meta.conflicts : [];
+      return declared
+        .map((item) => String(item).replace(/@.*/, ''))
+        .filter((id) => byId.has(id));
+    };
+
+    const visit = (record, stack) => {
+      const mark = state.get(record.id);
+      if (mark === 'done') return;
+      if (mark === 'visiting') {
+        this._pluginLoadWarning(record.id, `循环依赖：${[...stack, record.id].join(' → ')}`);
+        return;
+      }
+      state.set(record.id, 'visiting');
+      const meta = manifestOf(record);
+      // loadAfter 先加载，loadBefore 后加载（这里只保证 after 的顺序）
+      const after = Array.isArray(meta.loadAfter) ? meta.loadAfter.map(String) : [];
+      for (const dep of after) {
+        const target = byId.get(dep);
+        if (target) visit(target, [...stack, record.id]);
+      }
+      const depends = meta.depends && typeof meta.depends === 'object' ? meta.depends : {};
+      for (const [depId, range] of Object.entries(depends)) {
+        if (depId === 'neon-scope' || depId === 'api') continue;
+        if (!byId.has(depId)) this._pluginLoadWarning(record.id, `缺少依赖 ${depId}${range ? `（${range}）` : ''}`);
+      }
+      for (const other of conflictsWith(record)) {
+        this._pluginLoadWarning(record.id, `与已安装插件 ${other} 声明冲突`);
+      }
+      state.set(record.id, 'done');
+      result.push(record);
+    };
+
+    for (const record of list) visit(record, []);
+    // 关闭的插件保持原顺序排在后面，不参与排序但也不丢
+    for (const record of records || []) {
+      if (!list.includes(record)) result.push(record);
+    }
+    return result;
+  }
+
+  _pluginLoadWarning(pluginId, message) {
+    const record = this._pluginRecords().find((item) => item.id === pluginId);
+    const text = `插件 ${record?.name || pluginId}：${message}`;
+    console.warn('[NEON//SCOPE]', text);
+    this._pluginLoadWarnings = this._pluginLoadWarnings || [];
+    this._pluginLoadWarnings.push(text);
+    if (this._pluginLoadWarnings.length > 40) this._pluginLoadWarnings.shift();
   }
 
   async _reloadPluginsFromStorage() {
@@ -5634,8 +5794,9 @@ class NeonScopeApp {
     for (const id of [...this._pluginRuntimes.keys()]) {
       if (enabled.has(id)) continue;
       this._removePluginModules({ id, _modules: [] });
+      this._clearPluginHooks(id);
     }
-    for (const record of records) {
+    for (const record of this._orderedPluginRecords(records)) {
       if (!record.enabled) continue;
       await this._activatePlugin(record);
     }

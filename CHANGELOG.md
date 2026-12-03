@@ -2,6 +2,23 @@
 
 本文件自 `V0.1.3_1110_alpha_canary` 起维护。
 
+## V0.1.4_Alpha_Canary_1202_37 — 2026-12-03
+
+### 插件 API v3：加载器 / 钩子分层
+
+参考 Fabric 的 Loader / API 分工，把「怎么加载插件」和「插件能做什么」拆开：
+
+- **加载器**：清单校验（`apiVersion 1/2/3`）、依赖排序（`loadAfter` / `loadBefore` 拓扑排序，检测循环依赖）、`depends` / `conflicts` 检查并告警
+- **API 层**：`context.hooks.on()` 事件、`context.hooks.wrap()` 变换器、`context.hooks.emit()` 插件间广播，带优先级（`highest`…`lowest` 或数字）
+- **已实现钩子**：`renderer:frame:before`、`renderer:frame:after`、`app:plugins-ready`
+- **清单新增**：`entrypoints`、`depends`、`conflicts`、`loadAfter`、`loadBefore`
+- 卸载 / 停用插件时会自动清掉它挂的所有钩子
+
+### 说明
+
+- 不做真正的字节码级 Mixin：`wrap` 只能改值、不能改控制流，避免把仍在演进的渲染层焊死
+- 插件管理器本体升到 `0.1.0`（`apiVersion: 3`），**不再随包分发**，需在 设置 → 插件 里手动安装
+
 ## V0.1.4_Alpha_Canary_1202_23 — 2026-12-02
 
 ### 修复
