@@ -4659,7 +4659,8 @@ class NeonScopeApp {
         wrap.dataset.pluginSection = `${pluginId}:${section.id}`;
         if (section.label) {
           const head = document.createElement('div');
-          head.className = 'plugin-inset-head';
+          // 用宿主自带的 .section-head，标题与小字角标才能和其它板块严格对齐
+          head.className = 'section-head';
           const title = document.createElement('span');
           title.textContent = section.label;
           head.appendChild(title);

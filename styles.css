@@ -1,4 +1,4 @@
-:root {
+﻿:root {
   --accent: #ff4f8b;
   --accent-rgb: 255, 79, 139;
   --accent-solid: #ff4f8b;
@@ -3131,20 +3131,5 @@ body[data-ui-mode="light"] .shortcut-search input { color: #3a304f; }
   padding-top: 12px;
   border-top: 1px solid rgba(255, 255, 255, .08);
 }
-.plugin-inset-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
-  font-size: 12px;
-  letter-spacing: .08em;
-  color: rgba(255, 255, 255, .72);
-}
-.plugin-inset-head em {
-  font-style: normal;
-  font-size: 10px;
-  letter-spacing: .16em;
-  color: rgba(255, 255, 255, .38);
-}
+
 .plugin-inset-section .plugin-section-body { display: grid; gap: 10px; }
