@@ -3267,3 +3267,24 @@ input[type="range"]::-webkit-slider-thumb {
 }
 input[type="range"]::-moz-range-track { height: 4px; background: color-mix(in srgb, var(--text) 26%, transparent) !important; }
 input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: none; border-radius: 50%; background: var(--text) !important; }
+
+/* ── 检查器留白：原排版行距 13px、滑块高 2px，视觉上挤成一团 */
+.inspector-section {
+  padding: 18px 0 20px !important;
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+}
+.inspector-section + .inspector-section { margin-top: 2px; }
+.section-head { margin-bottom: 16px !important; }
+.section-help { margin: 10px 0 14px !important; line-height: 1.65 !important; }
+
+.field-row { gap: 12px !important; margin: 18px 0 !important; }
+.field-label { font-size: 11px !important; letter-spacing: .02em; }
+.field-label output { font-size: 10px !important; }
+
+.check-row { margin: 14px 0 !important; gap: 10px !important; }
+.geometry, .geometry-grid { row-gap: 14px !important; column-gap: 12px !important; }
+
+.side-scroll { padding: 10px 18px 28px !important; }
+.module-color-well { margin: 14px 0 10px !important; }
+
+input[type="range"] { margin: 6px 0 2px !important; }
