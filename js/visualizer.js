@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Tatsukini
+﻿// Copyright (C) 2026 Tatsukini
 import { STAGE_W, STAGE_H, clamp, formatTC, formatShortTime, mixHex, withAlpha, automationValueAt, resolveThemeColors, hexAlpha, isHexColor, MODULE_DEFS } from './core.js';
 import { BackgroundRenderer } from './background.js';
 import { drawVisualModule } from './modules.js';
@@ -12,7 +12,7 @@ const STATIC_MODULE_TYPES = new Set(['basicInfo']);
 const SLOW_MODULE_TYPES = new Set(['spectrogram', 'pianoRoll', 'peakSlope', 'stereoField', 'waveform', 'chladni']);
 
 export class Visualizer {
-  constructor({ canvas, stage, overlay, guideV, guideH, engine, state, callbacks = {}, hookEmit = null }) {
+  constructor({ canvas, stage, overlay, guideV, guideH, engine, state, callbacks = {}, hookEmit = null, hookApply = null }) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
     this.stage = stage;
@@ -24,6 +24,8 @@ export class Visualizer {
     this.callbacks = callbacks;
     // 插件钩子：渲染层的命名时机（renderer:frame:before / renderer:frame:after 等）
     this.hookEmit = typeof hookEmit === 'function' ? hookEmit : null;
+    // 值变换钩子：plugins 可改写绘制矩形等参数
+    this.hookApply = typeof hookApply === 'function' ? hookApply : null;
     this.states = new Map();
     this.moduleLayers = new Map();
     this.nodeLayers = new Map();
@@ -732,7 +734,16 @@ export class Visualizer {
         if (r.x + mod.w < 0 || r.y + mod.h < 0 || r.x > w || r.y > h) continue;
         const accent = this._moduleAccent(mod);
         const t0 = profiler ? performance.now() : 0;
-        this._drawModuleNode(ctx, mod, accent, frame, palette, r, layered, renderArchitecture, computeArchitecture);
+        // 模块级钩子：先让插件改写绘制矩形，再在绘制前后各触发一次
+        let body = { x: r.x, y: r.y, w: r.w, h: r.h };
+        if (this.hookApply) {
+          const next = this.hookApply('renderer:module:transform', body, { mod, frame });
+          if (next && typeof next === 'object') body = { ...body, ...next };
+        }
+        const drawRect = { ...r, ...body };
+        this.hookEmit?.('renderer:module:before', { mod, body, frame, settings: s });
+        this._drawModuleNode(ctx, mod, accent, frame, palette, drawRect, layered, renderArchitecture, computeArchitecture);
+        this.hookEmit?.('renderer:module:after', { mod, body, frame, settings: s });
         if (profiler) this._recordModuleCost(mod.id, performance.now() - t0);
       } catch (err) {
         this._reportModuleError(mod, err);

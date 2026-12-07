@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Tatsukini
+﻿// Copyright (C) 2026 Tatsukini
 import {
   STAGE_W, STAGE_H, MODULE_DEFS, MODULE_ORDER, DEFAULT_SETTINGS,
   EXPORT_QUALITIES, LAYOUT_PRESETS, makeStudioLayout, makeScopeLayout, makeMinimalLayout,
@@ -1434,6 +1434,8 @@ class NeonScopeApp {
       state: this.state,
       // 插件钩子发射器：渲染层只负责在命名时机调用，不关心谁挂载
       hookEmit: (name, payload) => this._emitPluginHook(name, payload),
+      // 值变换钩子：插件可改写绘制矩形等参数
+      hookApply: (name, value, extra) => this._applyPluginHook(name, value, extra),
       callbacks: {
         onSelect: (id) => this._syncSelectionUI(id),
         onGeometry: (mod) => this._syncGeometryFields(mod),
@@ -2282,6 +2284,7 @@ class NeonScopeApp {
     });
     this.dom.pluginCheckUpdates?.addEventListener('click', () => this._checkPluginUpdates());
     this.dom.pluginImportLocal?.addEventListener('click', () => this.dom.pluginFolder?.click());
+    $('#pluginDedupe')?.addEventListener('click', () => this._dedupePluginRecords({ silent: false }));
     $('#addonPackExport')?.addEventListener('click', () => this._exportAddonPack());
     $('#addonPackImport')?.addEventListener('click', () => $('#addonPackFile')?.click());
     $('#addonPackFile')?.addEventListener('change', () => {
@@ -4237,6 +4240,115 @@ class NeonScopeApp {
 
   _savePluginRecords(records) {
     safeStore(PLUGINS_KEY, JSON.stringify(records));
+  }
+
+  /**
+   * 插件去重与修复。
+   * 自动合并的范围只限「同源且同 ID」；其余情况只给建议，避免误合并。
+   */
+  async _dedupePluginRecords({ persist = true, silent = true } = {}) {
+    const records = this._pluginRecords();
+    const report = { merged: [], isolated: [], suggested: [], removed: 0 };
+    const normName = (value) => String(value || '').toLowerCase().replace(/[-_\s]+/g, '');
+    const keep = [];
+    const groups = new Map();
+
+    const broken = (record) => !record || !record.id || !record.manifest || !record.code;
+
+    for (const record of records) {
+      if (broken(record)) {
+        report.isolated.push({ id: record?.id || '(未知)', reason: '记录缺少代码或清单' });
+        continue;
+      }
+      const key = `${record.id}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(record);
+    }
+
+    for (const [id, list] of groups) {
+      if (list.length === 1) {
+        keep.push(list[0]);
+        continue;
+      }
+      // 同来源的合并：保留版本更高的一条，其余记为可回退
+      const bySource = new Map();
+      for (const record of list) {
+        const source = String(record.source || 'local');
+        if (!bySource.has(source)) bySource.set(source, []);
+        bySource.get(source).push(record);
+      }
+      const survivors = [];
+      for (const [source, sameSource] of bySource) {
+        if (sameSource.length === 1) {
+          survivors.push(sameSource[0]);
+          continue;
+        }
+        sameSource.sort((a, b) => (this._versionNewer(a.version, b.version) ? -1 : 1));
+        const best = sameSource[0];
+        survivors.push(best);
+        report.merged.push({ id, source, kept: best.version, dropped: sameSource.slice(1).map((item) => item.version) });
+        report.removed += sameSource.length - 1;
+      }
+      if (survivors.length > 1) {
+        // 不同来源同 ID：保留可信度最高的，其余进建议列表
+        const rank = (record) => {
+          const source = String(record.source || '');
+          if (source.startsWith('github:')) return 3;
+          if (source.startsWith('pnpm:')) return 2;
+          if (source.startsWith('local:')) return 1;
+          return 0;
+        };
+        survivors.sort((a, b) => {
+          const delta = rank(b) - rank(a);
+          if (delta !== 0) return delta;
+          return this._versionNewer(a.version, b.version) ? -1 : 1;
+        });
+        const kept = survivors[0];
+        keep.push(kept);
+        for (const other of survivors.slice(1)) {
+          report.suggested.push({
+            id,
+            kept: { source: kept.source, version: kept.version },
+            other: { source: other.source, version: other.version },
+          });
+          report.removed += 1;
+        }
+        continue;
+      }
+      keep.push(survivors[0]);
+    }
+
+    // 同名不同 ID：只提示，不动数据
+    const byName = new Map();
+    for (const record of keep) {
+      const key = normName(record.name);
+      if (!key) continue;
+      if (!byName.has(key)) byName.set(key, []);
+      byName.get(key).push(record);
+    }
+    for (const [, list] of byName) {
+      if (list.length > 1) {
+        report.suggested.push({
+          name: list[0].name,
+          ids: list.map((item) => item.id),
+          note: '同名不同 ID，未自动合并',
+        });
+      }
+    }
+
+    if (persist && report.removed > 0) {
+      // 被移除记录的 storage 保留，避免用户配置丢失
+      this._savePluginRecords(keep);
+      this._renderPluginManager();
+      this._notifyPluginsChanged?.();
+    }
+    if (!silent) {
+      const text = report.merged.length || report.removed
+        ? `去重完成：合并 ${report.merged.length} 组，移除 ${report.removed} 条，隔离 ${report.isolated.length} 条`
+        : '没有发现重复插件';
+      this._toast(text, report.isolated.length ? 'info' : 'success', 4200);
+    }
+    return report;
   }
 
   _readPluginJson(prefix, id) {
