@@ -5112,7 +5112,8 @@ class NeonScopeApp {
     a.href = url;
     a.download = `${name}.neonaddpk`;
     a.click();
-    URL.revokeObjectURL(url);
+    // 立即释放会让慢速下载中途失败，延时回收
+    setTimeout(() => URL.revokeObjectURL(url), 15000);
     this._toast(`已导出整合包：${remote.length} 个远程插件 · ${locals.length} 个本地插件`, 'success', 4200);
     return addonList;
   }
