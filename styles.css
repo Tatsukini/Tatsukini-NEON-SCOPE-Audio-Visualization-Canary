@@ -75,8 +75,8 @@ svg.icon.tiny { width: 13px; height: 13px; }
   gap: 22px;
   padding: 0 18px;
   border-bottom: 1px solid var(--line);
-  background: linear-gradient(180deg, rgba(13, 9, 19, 0.96), rgba(8, 6, 12, 0.92));
-  box-shadow: 0 12px 38px rgba(0, 0, 0, 0.28);
+  background: linear-gradient(180deg, var(--panel), var(--bg-2));
+  box-shadow: 0 12px 38px rgba(0, 0, 0, 0.22);
   z-index: 20;
 }
 .brand { display: flex; align-items: center; gap: 11px; width: 224px; flex: 0 0 224px; }
@@ -90,7 +90,7 @@ svg.icon.tiny { width: 13px; height: 13px; }
   box-shadow: inset 0 0 20px rgba(var(--accent-rgb), .08), 0 0 20px rgba(var(--accent-rgb), .08);
 }
 .brand-mark svg { width: 25px; height: 25px; }
-.brand-name { font-size: 15px; font-weight: 700; letter-spacing: 0.16em; line-height: 1.1; }
+.brand-name { font-size: 15px; font-weight: 700; letter-spacing: 0.16em; line-height: 1.1; color: var(--text); }
 .brand-name span { color: var(--accent); margin: 0 1px; }
 .brand-sub { font: 8px/1.5 var(--mono); letter-spacing: .15em; color: var(--dim); margin-top: 3px; white-space: nowrap; }
 .brand-sub b { color: var(--accent); font-weight: 400; opacity: .8; }
@@ -118,7 +118,7 @@ svg.icon.tiny { width: 13px; height: 13px; }
 .play-btn:hover { background: color-mix(in srgb, var(--accent-solid), #fff 20%); color: var(--accent-contrast); transform: scale(1.02); }
 .play-btn.playing { background: #fff; box-shadow: 0 0 0 4px rgba(var(--accent-rgb), .14), 0 0 30px rgba(var(--accent-rgb), .38); }
 .timecode { display: flex; gap: 5px; align-items: baseline; font: 10px var(--mono); white-space: nowrap; color: var(--text); letter-spacing: .035em; }
-.timecode .time-sep { color: #4b3d48; }
+.timecode .time-sep { color: var(--dim); }
 .seek-wrap { position: relative; flex: 1 1 220px; min-width: 90px; height: 22px; display: flex; align-items: center; }
 .seek-wave {
   position: absolute; left: 0; right: 0; top: 1px; width: 100%; height: 20px;
@@ -1213,10 +1213,9 @@ body[data-ui-theme="catbot"] .autosave-track { background: rgba(36,29,60,.1); }
 
 /* ── Modern surface polish ─────────────────────────────── */
 .topbar {
-  background:
-    linear-gradient(180deg, rgba(18, 13, 23, .98), rgba(8, 6, 12, .94));
-  border-bottom-color: rgba(255,255,255,.075);
-  box-shadow: 0 1px 0 rgba(255,255,255,.025) inset, 0 14px 40px rgba(0,0,0,.24);
+  background: linear-gradient(180deg, var(--panel), var(--bg-2));
+  border-bottom-color: var(--line);
+  box-shadow: 0 1px 0 var(--line) inset, 0 14px 40px rgba(0,0,0,.18);
 }
 .brand-name { letter-spacing: .14em; }
 .top-actions .help-btn, .top-actions .icon-btn.small {

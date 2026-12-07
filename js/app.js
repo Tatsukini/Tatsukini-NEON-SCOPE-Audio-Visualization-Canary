@@ -10555,8 +10555,23 @@ class NeonScopeApp {
     set('--panel-2', mixHex(colors.window, colors.bg, 0.18));
     set('--panel-3', mixHex(colors.window, colors.bg, 0.32));
     set('--text', textColor);
-    set('--muted', mixHex(textColor, colors.bg, 0.46));
-    set('--dim', mixHex(textColor, colors.bg, 0.68));
+    // 二三级文字设最小对比度：暗底上小字不会糊成一片
+    const contrastRatio = (a, b) => {
+      const la = luminance(a);
+      const lb = luminance(b);
+      return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    };
+    const readable = (base, bg, target, start) => {
+      let mix = start;
+      let color = mixHex(base, bg, mix);
+      while (mix > 0.02 && contrastRatio(color, bg) < target) {
+        mix -= 0.06;
+        color = mixHex(base, bg, mix);
+      }
+      return color;
+    };
+    set('--muted', readable(textColor, colors.bg, 5.0, 0.46));
+    set('--dim', readable(textColor, colors.bg, 3.4, 0.68));
     const textRgb = hexToRgb(textColor);
     set('--line', mode === 'light'
       ? `rgba(0, 0, 0, 0.14)`
