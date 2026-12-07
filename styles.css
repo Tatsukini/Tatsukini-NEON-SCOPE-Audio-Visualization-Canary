@@ -3330,3 +3330,14 @@ input[type="range"] { margin: 6px 0 2px !important; }
 .geometry, .geometry-grid, .inspector-section .field-grid {
   gap: var(--gap-tight) var(--gutter) !important;
 }
+
+/* ── 提示框跟随四色：底色用面板色，文字用正文色，避免深底深字 */
+.toast, .toast-stack .toast {
+  background: color-mix(in srgb, var(--panel) 96%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--text) 18%, transparent) !important;
+  color: var(--text) !important;
+  box-shadow: 0 15px 45px color-mix(in srgb, var(--bg) 70%, transparent) !important;
+  backdrop-filter: blur(6px);
+}
+.toast strong, .toast b { color: var(--text) !important; }
+.toast .toast-meta, .toast small { color: var(--muted) !important; }
