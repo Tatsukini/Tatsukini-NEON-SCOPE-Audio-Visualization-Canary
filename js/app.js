@@ -5286,6 +5286,15 @@ class NeonScopeApp {
         installedAt: new Date().toISOString(),
         lastError: '',
       };
+      // 更新时同样拉一次图标，避免只有全新安装才带图标
+      if (data.manifest.icon) {
+        const iconName = String(data.manifest.icon);
+        const src = String(data.source || record.source || '');
+        let iconUrl = '';
+        if (src.startsWith('github:')) iconUrl = `https://raw.githubusercontent.com/${src.slice(7)}/HEAD/${iconName}`;
+        else if (src.startsWith('pnpm:')) iconUrl = `https://unpkg.com/${src.slice(5)}/${iconName}`;
+        if (iconUrl) next.iconData = await this._pluginIconDataFromUrl(iconUrl);
+      }
       const records = this._pluginRecords().filter((item) => item.id !== id);
       records.push(this._pluginPersistRecord(next));
       this._savePluginRecords(records);
