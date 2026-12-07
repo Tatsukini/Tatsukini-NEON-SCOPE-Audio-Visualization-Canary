@@ -2620,13 +2620,11 @@ body.settings-standalone[data-ui-theme="catbot"] #settingsWindow { background: v
 
 /* ── Explicit light mode (all themes) ─────────────────── */
 body[data-ui-mode="light"] {
-  --bg: var(--paper-bg); --bg-2: var(--paper-bg-2);
-  --panel: var(--paper-panel); --panel-2: var(--paper-bg-2); --panel-3: var(--paper-head);
-  --line: var(--paper-line); --text: #241c3c; --muted: #625973; --dim: #898091;
+  /* 浅色模式不再改写调色板：四色方案就是唯一来源。
+     这里只处理浅底需要的柔和背景与阴影。 */
   background:
-    radial-gradient(780px 500px at 4% 0%, color-mix(in srgb, var(--paper-accent-soft) 46%, transparent), transparent 64%),
-    radial-gradient(720px 500px at 98% 100%, color-mix(in srgb, var(--accent-solid) 9%, transparent), transparent 66%),
-    var(--paper-bg);
+    radial-gradient(780px 500px at 4% 0%, color-mix(in srgb, var(--accent-solid) 14%, transparent), transparent 64%),
+    linear-gradient(180deg, var(--bg), var(--bg-2));
   color: var(--text);
 }
 body[data-ui-mode="light"] .topbar { background: var(--paper-head); border-bottom-color: var(--paper-line); box-shadow: none; }
@@ -3138,3 +3136,44 @@ body[data-ui-mode="light"] .shortcut-search input { color: #3a304f; }
 .section-head.section-subhead > em { font-size: 7px; letter-spacing: .16em; }
 
 .plugin-inset-section .plugin-section-body { display: grid; gap: 10px; }
+
+/* ── 界面形状层（不含任何配色）──────────────────────────────
+   配色只由四色方案（--bg / --panel / --text / --accent）决定，
+   这两个形状变体只改圆角、描边与阴影强度。 */
+body[data-ui-shape="default"] { --ui-radius: 12px; --ui-radius-sm: 8px; }
+body[data-ui-shape="paper"] { --ui-radius: 0px; --ui-radius-sm: 0px; }
+
+body[data-ui-shape="default"] .card,
+body[data-ui-shape="default"] .panel,
+body[data-ui-shape="default"] .inspector-section,
+body[data-ui-shape="default"] .setting-block,
+body[data-ui-shape="default"] .theme-card,
+body[data-ui-shape="default"] .btn,
+body[data-ui-shape="default"] button,
+body[data-ui-shape="default"] input,
+body[data-ui-shape="default"] select,
+body[data-ui-shape="default"] .modal-card,
+body[data-ui-shape="default"] .window-card {
+  border-radius: var(--ui-radius);
+}
+
+body[data-ui-shape="paper"] .card,
+body[data-ui-shape="paper"] .panel,
+body[data-ui-shape="paper"] .inspector-section,
+body[data-ui-shape="paper"] .setting-block,
+body[data-ui-shape="paper"] .theme-card,
+body[data-ui-shape="paper"] .btn,
+body[data-ui-shape="paper"] button,
+body[data-ui-shape="paper"] input,
+body[data-ui-shape="paper"] select,
+body[data-ui-shape="paper"] .modal-card,
+body[data-ui-shape="paper"] .window-card {
+  border-radius: var(--ui-radius);
+  box-shadow: none;
+}
+
+body[data-ui-shape="paper"] .setting-block,
+body[data-ui-shape="paper"] .inspector-section,
+body[data-ui-shape="paper"] .theme-card {
+  border: 1px solid var(--line);
+}

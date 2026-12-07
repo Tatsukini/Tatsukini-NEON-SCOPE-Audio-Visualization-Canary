@@ -829,9 +829,7 @@ class NeonScopeApp {
       s.bgColorAlpha = clamp(Number(s.bgColorAlpha), 0, 1);
       if (!['static', 'kenburns', 'drift', 'breathe', 'sway', 'beat'].includes(s.bgMotion)) s.bgMotion = 'kenburns';
       if (!['auto', 'left', 'right', 'up', 'down'].includes(s.bgMotionDirection)) s.bgMotionDirection = 'auto';
-      if (s.uiTheme === 'studio') s.uiTheme = 'vidi';
-      if (s.uiTheme === 'aura') s.uiTheme = 'catbot';
-      if (!['neon', 'vidi', 'catbot'].includes(s.uiTheme)) s.uiTheme = 'neon';
+      s.uiTheme = ['catbot', 'aura', 'paper'].includes(s.uiTheme) ? 'paper' : 'default';
       if (!['auto', 'dark', 'light'].includes(s.uiMode)) s.uiMode = 'auto';
       if (!['default', 'Bahnschrift', 'Segoe UI', 'Microsoft YaHei UI', 'Georgia', 'Arial', 'Times New Roman', 'Cascadia Code', 'Consolas'].includes(s.uiFont)) s.uiFont = 'default';
       s.bgMotionAmount = clamp(s.bgMotionAmount, 0, 100);
@@ -1099,9 +1097,7 @@ class NeonScopeApp {
       s.bgColorAlpha = clamp(Number(s.bgColorAlpha) || 0, 0, 1);
       if (!['static', 'kenburns', 'drift', 'breathe', 'sway', 'beat'].includes(s.bgMotion)) s.bgMotion = 'kenburns';
       if (!['auto', 'left', 'right', 'up', 'down'].includes(s.bgMotionDirection)) s.bgMotionDirection = 'auto';
-      if (s.uiTheme === 'studio') s.uiTheme = 'vidi';
-      if (s.uiTheme === 'aura') s.uiTheme = 'catbot';
-      if (!['neon', 'vidi', 'catbot'].includes(s.uiTheme)) s.uiTheme = 'neon';
+      s.uiTheme = ['catbot', 'aura', 'paper'].includes(s.uiTheme) ? 'paper' : 'default';
       if (!['auto', 'dark', 'light'].includes(s.uiMode)) s.uiMode = 'auto';
       if (!['default', 'Bahnschrift', 'Segoe UI', 'Microsoft YaHei UI', 'Georgia', 'Arial', 'Times New Roman', 'Cascadia Code', 'Consolas'].includes(s.uiFont)) s.uiFont = 'default';
       s.bgMotionAmount = clamp(s.bgMotionAmount, 0, 100);
@@ -1550,8 +1546,8 @@ class NeonScopeApp {
       if (scale) this._setUiScale(Number(scale.dataset.uiScale));
       const theme = e.target.closest('[data-theme-color]');
       if (theme) this._applyAccent(theme.dataset.themeColor, this.state.settings.accentAlpha);
-      const uiTheme = e.target.closest('.theme-card[data-ui-theme]');
-      if (uiTheme) this._applyUiTheme(uiTheme.dataset.uiTheme);
+      const uiTheme = e.target.closest('.theme-card[data-ui-shape]');
+      if (uiTheme) this._applyUiTheme(uiTheme.dataset.uiShape);
       const uiMode = e.target.closest('[data-ui-mode-btn]');
       if (uiMode) this._applyUiMode(uiMode.dataset.uiModeBtn);
     });
@@ -10400,7 +10396,7 @@ class NeonScopeApp {
       const luminanceValue = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
       light = luminanceValue > 0.55;
     } else {
-      light = document.body.dataset.uiTheme === 'catbot' || document.body.dataset.uiMode === 'light';
+      light = document.body.dataset.uiShape === 'paper' || document.body.dataset.uiMode === 'light';
     }
     const root = document.documentElement;
     root.style.setProperty('--range-track', light ? 'rgba(24,18,40,.22)' : 'rgba(255,255,255,.16)');
@@ -10410,7 +10406,7 @@ class NeonScopeApp {
   _applyUiMode(mode, { silent = false, noPersist = false } = {}) {
     const value = ['auto', 'dark', 'light'].includes(mode) ? mode : 'auto';
     this.state.settings.uiMode = value;
-    document.body.dataset.uiMode = value;
+    // 实际生效的明暗由四色亮度决定，auto 时交给 _applyThemePalette
     this._syncRangeTrackColor();
     $$('#settingsModal [data-ui-mode-btn]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.uiModeBtn === value);
@@ -10450,17 +10446,19 @@ class NeonScopeApp {
   }
 
   _applyUiTheme(theme, { silent = false, noPersist = false } = {}) {
-    if (theme === 'studio') theme = 'vidi';
-    if (theme === 'aura') theme = 'catbot';
-    const value = ['neon', 'vidi', 'catbot'].includes(theme) ? theme : 'neon';
+    // 界面风格只负责「形状」，配色完全由四色方案决定
+    const raw = String(theme || '');
+    const value = ['catbot', 'aura', 'paper'].includes(raw) ? 'paper' : 'default';
     this.state.settings.uiTheme = value;
-    document.body.dataset.uiTheme = value;
+    document.body.dataset.uiShape = value;
+    // 旧主题类（neon / vidi / catbot）的配色规则不再参与，避免盖掉四色
+    document.body.dataset.uiTheme = 'base';
     this._syncRangeTrackColor();
-    $$('#settingsModal .theme-card[data-ui-theme]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.uiTheme === value);
+    $$('#settingsModal .theme-card[data-ui-shape]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.uiShape === value);
     });
     if (!noPersist) this._persist();
-    if (!silent) this._toast(`界面风格已切换 · ${value.toUpperCase()}`);
+    if (!silent) this._toast(`界面风格已切换 · ${value === 'paper' ? 'Paper' : 'Default'}`);
   }
 
   _applyUserPalette() {
@@ -10496,6 +10494,18 @@ class NeonScopeApp {
     s.themeChart = s.themeChartFollow === 'custom' ? colors.chart : s.themeChart;
     s.accent = colors.chart;
     this._applyAccent(colors.chart, s.accentAlpha, { silent: true, noPersist: true });
+    // 自动明暗：由「窗口色」的亮度决定，浅底自动走浅色模式，深底走深色模式。
+    // 手动在 界面 → 明暗模式 里指定 dark / light 时以手动为准。
+    const windowLum = luminance(colors.window);
+    const autoMode = windowLum > 0.5 ? 'light' : 'dark';
+    const mode = s.uiMode === 'light' || s.uiMode === 'dark' ? s.uiMode : autoMode;
+    document.body.dataset.uiMode = mode;
+    // 文字与窗口亮度太接近时自动反向，保证可读性
+    const textLum = luminance(colors.text);
+    let textColor = colors.text;
+    if (Math.abs(textLum - windowLum) < 0.28) {
+      textColor = windowLum > 0.5 ? '#141018' : '#f7eef3';
+    }
     const root = document.documentElement;
     const set = (name, value) => root.style.setProperty(name, value);
     set('--bg', colors.bg);
@@ -10503,11 +10513,13 @@ class NeonScopeApp {
     set('--panel', colors.window);
     set('--panel-2', mixHex(colors.window, colors.bg, 0.18));
     set('--panel-3', mixHex(colors.window, colors.bg, 0.32));
-    set('--text', colors.text);
-    set('--muted', mixHex(colors.text, colors.bg, 0.46));
-    set('--dim', mixHex(colors.text, colors.bg, 0.68));
-    const textRgb = hexToRgb(colors.text);
-    set('--line', `rgba(${textRgb.r}, ${textRgb.g}, ${textRgb.b}, 0.12)`);
+    set('--text', textColor);
+    set('--muted', mixHex(textColor, colors.bg, 0.46));
+    set('--dim', mixHex(textColor, colors.bg, 0.68));
+    const textRgb = hexToRgb(textColor);
+    set('--line', mode === 'light'
+      ? `rgba(0, 0, 0, 0.14)`
+      : `rgba(${textRgb.r}, ${textRgb.g}, ${textRgb.b}, 0.12)`);
     if (this.dom.themeBg) this._setColorInputValue(this.dom.themeBg, colors.bg);
     if (this.dom.themeWindow) this._setColorInputValue(this.dom.themeWindow, colors.window);
     if (this.dom.themeText) this._setColorInputValue(this.dom.themeText, colors.text);
