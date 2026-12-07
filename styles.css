@@ -1,4 +1,4 @@
-:root {
+﻿:root {
   --accent: #ff4f8b;
   --accent-rgb: 255, 79, 139;
   --accent-solid: #ff4f8b;
@@ -3270,7 +3270,7 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: none;
 
 /* ── 检查器留白：原排版行距 13px、滑块高 2px，视觉上挤成一团 */
 .inspector-section {
-  padding: 18px 0 20px !important;
+  padding: 18px var(--gutter) 20px !important;
   border-bottom: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
 }
 .inspector-section + .inspector-section { margin-top: 2px; }
@@ -3288,3 +3288,45 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: none;
 .module-color-well { margin: 14px 0 10px !important; }
 
 input[type="range"] { margin: 6px 0 2px !important; }
+
+/* ── 间距令牌（配色之外的统一尺度，后续模块化直接复用） */
+:root {
+  --gutter: 20px;      /* 面板左右留白 */
+  --pad-y: 18px;       /* 板块上下留白 */
+  --gap-row: 18px;     /* 表单行间距 */
+  --gap-tight: 10px;
+  --radius-sm: 6px;
+}
+
+/* 检查器：左右必须留白，避免文字贴边、滑条顶到边缘 */
+.inspector-section {
+  padding: var(--pad-y) var(--gutter) !important;
+}
+.inspector-section > * { max-width: 100%; }
+
+/* 侧栏滚动区不再额外挤压，留白交给板块自己 */
+.side-scroll { padding: 8px 0 24px !important; }
+.side-scroll > * { margin-left: 0; margin-right: 0; }
+
+/* 板块内的控件再向内收一档，形成两级留白 */
+.inspector-section .field-row,
+.inspector-section .check-row,
+.inspector-section .section-help,
+.inspector-section .module-about,
+.inspector-section #pluginInspectorSections {
+  padding-left: 2px;
+  padding-right: 2px;
+}
+
+/* 插件 inline 区块与宿主板块对齐 */
+.plugin-inset-section {
+  margin: var(--gap-row) 0 0;
+  padding: var(--gap-row) var(--gutter) 0;
+  border-top: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+}
+.plugin-inset-section .section-head.section-subhead { margin-bottom: 12px !important; }
+
+/* 几何四宫格：列间距与行间距都拉开 */
+.geometry, .geometry-grid, .inspector-section .field-grid {
+  gap: var(--gap-tight) var(--gutter) !important;
+}
