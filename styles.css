@@ -3201,3 +3201,32 @@ body[data-ui-mode="light"] .plugin-card-name { color: var(--text); }
   border: 1px solid var(--line); background: var(--panel);
 }
 .plugin-card-head { display: flex; align-items: center; gap: 8px; }
+
+/* ── 严格四色：边框 / 按钮 / 次级文字一律取自「文字色」，不再混入霓虹洋红 */
+.panel, .card, .inspector-section, .setting-block, .source-card, .module-card,
+.module-row, .field-row, .midi-card, .timeline, .anim-form, .list-row,
+.window-card, .plugin-card, .theme-card, .export-adv-field, .selection-card {
+  border-color: color-mix(in srgb, var(--text) 16%, transparent) !important;
+}
+.mini-action, .btn.ghost, .icon-btn, .field-row input, .field-row select,
+.setting-block input[type="text"], .setting-block select {
+  background: color-mix(in srgb, var(--text) 5%, transparent) !important;
+  border-color: color-mix(in srgb, var(--text) 14%, transparent) !important;
+  color: var(--text) !important;
+}
+.section-head em, .brand-sub, .eyebrow, .field-label, .setting-block-head em,
+.plugin-card-meta, .timecode, .module-meta {
+  color: var(--muted) !important;
+}
+.mini-action:hover, .btn.ghost:hover, .icon-btn:hover {
+  background: color-mix(in srgb, var(--text) 11%, transparent) !important;
+  color: var(--text) !important;
+}
+.panel-resizer, .subpanel-resizer {
+  background: color-mix(in srgb, var(--text) 10%, transparent) !important;
+}
+
+/* ── Paper：全直角，覆盖一切圆角（画布与图片除外） */
+body[data-ui-shape="paper"] *:not(canvas):not(img):not(svg):not(path) {
+  border-radius: 0 !important;
+}
