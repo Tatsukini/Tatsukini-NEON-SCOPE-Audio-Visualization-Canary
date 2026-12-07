@@ -5147,8 +5147,21 @@ class NeonScopeApp {
         groups.get(dir).push(fake);
       }
       let localInstalled = 0;
-      for (const [, group] of groups) {
+      const skipped = [];
+      for (const [dir, group] of groups) {
         try {
+          // 已安装且版本不同则跳过：整合包不自动升级本地插件
+          const manifestFile = group.find((file) => String(file.webkitRelativePath || '').endsWith('/plugin.json'));
+          let packManifest = null;
+          if (manifestFile) {
+            try { packManifest = JSON.parse(await manifestFile.text()); } catch { packManifest = null; }
+          }
+          const packId = String(packManifest?.id || dir);
+          const existing = this._pluginRecords().find((record) => record.id === packId);
+          if (existing && packManifest && String(existing.version) !== String(packManifest.version)) {
+            skipped.push(`${existing.name}（已装 ${existing.version}，包内 ${packManifest.version}，不自动升级）`);
+            continue;
+          }
           await this._installLocalPluginFiles(group);
           localInstalled += 1;
         } catch (err) {
@@ -5158,7 +5171,6 @@ class NeonScopeApp {
 
       // 远程插件：已装的一律跳过，不自动升级；只补缺
       let remoteInstalled = 0;
-      const skipped = [];
       for (const item of list.plugins || []) {
         const source = String(item.source || '');
         const existing = installed.get(item.id);
@@ -10757,10 +10769,18 @@ class NeonScopeApp {
     if (worstRatio(textColor) < 4.5) {
       textColor = panelLum > 0.5 ? '#141018' : '#f7eef3';
     }
+    // 底色与面板色明暗相反时，单一文字色不可能同时满足两者。
+    // 文字主要落在面板上，因此保证面板可读，再把页面底色向面板靠拢到可读为止。
+    let bgColor = colors.bg;
+    let guard = 0;
+    while (ratioTo(textColor, bgColor) < 4.5 && guard < 20) {
+      bgColor = mixHex(bgColor, colors.window, 0.12);
+      guard += 1;
+    }
     const root = document.documentElement;
     const set = (name, value) => root.style.setProperty(name, value);
-    set('--bg', colors.bg);
-    set('--bg-2', mixHex(colors.bg, colors.window, 0.25));
+    set('--bg', bgColor);
+    set('--bg-2', mixHex(bgColor, colors.window, 0.25));
     set('--panel', colors.window);
     set('--panel-2', mixHex(colors.window, colors.bg, 0.18));
     set('--panel-3', mixHex(colors.window, colors.bg, 0.32));
