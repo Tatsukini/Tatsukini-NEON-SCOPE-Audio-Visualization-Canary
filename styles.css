@@ -3177,3 +3177,28 @@ body[data-ui-shape="paper"] .inspector-section,
 body[data-ui-shape="paper"] .theme-card {
   border: 1px solid var(--line);
 }
+
+/* ── 插件信息卡可读性：之前字号 6–8px + --dim，暗色主题下几乎看不清 */
+.plugin-card { background: var(--panel-2); border: 1px solid var(--line); }
+.plugin-card-name { font-size: 11px; color: var(--text); opacity: 1; }
+.plugin-card-name em { font-size: 9px; color: var(--muted); }
+.plugin-card-meta { font-size: 9px; color: var(--muted); }
+.plugin-card-actions button { font-size: 9px; color: var(--text); }
+body[data-ui-mode="light"] .plugin-card { background: var(--panel); }
+body[data-ui-mode="light"] .plugin-card-name { color: var(--text); }
+
+/* ── 信号源卡片跟随四色，不再用固定深色底 */
+.source-card, .track-card, .signal-card {
+  background: var(--panel-2) !important;
+  border-color: var(--line) !important;
+}
+.source-card .track-name, .track-card .track-name, .signal-card strong { color: var(--text) !important; }
+.source-card .track-meta, .track-card .track-meta, .signal-card small { color: var(--muted) !important; }
+
+/* ── 插件图标（manifest 里 icon 指向包内 1:1 图片） */
+.plugin-card-icon {
+  width: 28px; height: 28px; border-radius: 6px;
+  object-fit: cover; flex: 0 0 auto;
+  border: 1px solid var(--line); background: var(--panel);
+}
+.plugin-card-head { display: flex; align-items: center; gap: 8px; }

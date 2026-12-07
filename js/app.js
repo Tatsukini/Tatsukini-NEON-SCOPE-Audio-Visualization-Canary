@@ -4783,7 +4783,10 @@ class NeonScopeApp {
       return `
       <div class="plugin-card">
         <div class="plugin-card-main">
-          <div class="plugin-card-name">${this._esc(plugin.name)} <em>v${this._esc(plugin.version)}</em> <em>${plugin.enabled ? 'ENABLED' : 'DISABLED'}</em></div>
+          <div class="plugin-card-head">
+            ${plugin.iconData ? `<img class="plugin-card-icon" src="${this._esc(plugin.iconData)}" alt="" loading="lazy" />` : ''}
+            <div class="plugin-card-name">${this._esc(plugin.name)} <em>v${this._esc(plugin.version)}</em> <em>${plugin.enabled ? 'ENABLED' : 'DISABLED'}</em></div>
+          </div>
           <div class="plugin-card-meta" title="${this._esc(plugin.source)}">${this._esc(plugin.source)}</div>
           <div class="plugin-card-meta">${this._esc(plugin.lastError || `${plugin.moduleCount || 0} 个模块${plugin.codeHash ? ` · CODE ${plugin.codeHash.slice(0, 8)}` : ''}`)}</div>
         </div>
@@ -4849,6 +4852,8 @@ class NeonScopeApp {
     const name = manifest.name || fallbackName;
     if (!this._validPluginName(name)) throw new Error(`插件名必须以 ${PLUGIN_PREFIX} 开头`);
     const entry = String(manifest.entry || 'index.js');
+    const icon = manifest.icon ? String(manifest.icon) : '';
+    if (icon && (icon.includes('..') || icon.startsWith('/') || icon.startsWith('\\'))) throw new Error('icon 必须位于插件根目录');
     if (entry.includes('..') || entry.startsWith('/') || entry.startsWith('\\')) throw new Error('entry 必须位于插件根目录');
     const declared = Array.isArray(manifest.permissions) ? manifest.permissions.map((item) => String(item)) : [];
     const permissions = declared.filter((item) => PLUGIN_ALLOWED_PERMISSIONS.includes(item));
@@ -4869,6 +4874,33 @@ class NeonScopeApp {
     };
   }
 
+  /** 读取插件包里的 1:1 图标，转成 data URL 存进记录（上限 96KB）。 */
+  async _pluginIconDataFromUrl(url) {
+    try {
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) return '';
+      const blob = await res.blob();
+      if (!blob.type.startsWith('image/')) return '';
+      if (blob.size > 96 * 1024) return '';
+      return await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(blob);
+      });
+    } catch { return ''; }
+  }
+
+  async _pluginIconDataFromFile(file) {
+    if (!file || !String(file.type).startsWith('image/')) return '';
+    if (file.size > 96 * 1024) return '';
+    return await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(file);
+    });
+  }
   async _confirmPluginPermissions(manifest) {
     const perms = (manifest.permissions || []).filter((item) => item !== 'modules');
     if (!perms.length) return true;
@@ -5020,6 +5052,15 @@ class NeonScopeApp {
       installedAt: new Date().toISOString(),
       lastError: '',
     };
+    // 包里若有 1:1 图标就一起存下来，插件列表里当图标用
+    if (data.manifest.icon) {
+      const iconName = String(data.manifest.icon);
+      const src = String(data.source || '');
+      let iconUrl = '';
+      if (src.startsWith('github:')) iconUrl = `https://raw.githubusercontent.com/${src.slice(7)}/HEAD/${iconName}`;
+      else if (src.startsWith('pnpm:')) iconUrl = `https://unpkg.com/${src.slice(5)}/${iconName}`;
+      if (iconUrl) record.iconData = await this._pluginIconDataFromUrl(iconUrl);
+    }
     records.push(record);
     this._savePluginRecords(records);
     if (this._standaloneSettings) {
