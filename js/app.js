@@ -10551,19 +10551,24 @@ class NeonScopeApp {
     const autoMode = bgLum > 0.5 ? 'light' : 'dark';
     const mode = s.uiMode === 'light' || s.uiMode === 'dark' ? s.uiMode : autoMode;
     document.body.dataset.uiMode = mode;
-    const relativeLum = (hex) => {
-      const v = luminance(hex);
-      return v;
+    // WCAG 相对亮度：必须先把 sRGB 通道线性化，不能直接用加权平均
+    const relLum = (hex) => {
+      const { r, g, b } = hexToRgb(hex);
+      const lin = (v) => {
+        const c = v / 255;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+      };
+      return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
     };
     const ratioTo = (a, b) => {
-      const la = relativeLum(a);
-      const lb = relativeLum(b);
+      const la = relLum(a);
+      const lb = relLum(b);
       return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
     };
     // 正文对底色不足 4.5:1 时，直接换成黑/白，避免深底黑字整页消失
     let textColor = colors.text;
     if (ratioTo(textColor, colors.bg) < 4.5) {
-      textColor = bgLum > 0.5 ? '#141018' : '#f7eef3';
+      textColor = relLum(colors.bg) > 0.5 ? '#141018' : '#f7eef3';
     }
     const root = document.documentElement;
     const set = (name, value) => root.style.setProperty(name, value);
@@ -10574,11 +10579,7 @@ class NeonScopeApp {
     set('--panel-3', mixHex(colors.window, colors.bg, 0.32));
     set('--text', textColor);
     // 二三级文字设最小对比度：暗底上小字不会糊成一片
-    const contrastRatio = (a, b) => {
-      const la = luminance(a);
-      const lb = luminance(b);
-      return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
-    };
+    const contrastRatio = (a, b) => ratioTo(a, b);
     const readable = (base, bg, target, start) => {
       let mix = start;
       let color = mixHex(base, bg, mix);
