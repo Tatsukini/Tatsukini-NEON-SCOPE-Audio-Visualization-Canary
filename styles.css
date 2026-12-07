@@ -3230,3 +3230,40 @@ body[data-ui-mode="light"] .plugin-card-name { color: var(--text); }
 body[data-ui-shape="paper"] *:not(canvas):not(img):not(svg):not(path) {
   border-radius: 0 !important;
 }
+
+/* ── 全局四色收敛（最终层）─────────────────────────────
+   文字：正文一律 --text，说明性文字一律 --muted；
+   边框：一律取文字色透明度，不再出现霓虹洋红；
+   滑轨 / 滑块：取文字色，深色浅色都可见。 */
+body { color: var(--text); }
+
+body :where(p, span, label, b, strong, li, div, h1, h2, h3, h4, h5, output, button, select, option, textarea, input) {
+  color: var(--text) !important;
+}
+body :where(em, small, .section-help, .module-about, .plugin-addon-note, .brand-sub,
+  .plugin-card-meta, .eyebrow, .field-label, .setting-block-head em, .section-head em) {
+  color: var(--muted) !important;
+}
+
+body :where(div, section, article, aside, header, footer, label, button, input, select, textarea, li, table, td, th, hr, .panel, .card) {
+  border-color: color-mix(in srgb, var(--text) 16%, transparent) !important;
+}
+body :where(button, input, select, textarea, .mini-action, .btn, .icon-btn) {
+  background-color: color-mix(in srgb, var(--text) 6%, transparent) !important;
+}
+body :where(button, .mini-action, .btn):hover {
+  background-color: color-mix(in srgb, var(--text) 12%, transparent) !important;
+}
+
+input[type="range"] { -webkit-appearance: none; background: transparent; }
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 26%, transparent) !important;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px;
+  border-radius: 50%; border: none;
+  background: var(--text) !important;
+}
+input[type="range"]::-moz-range-track { height: 4px; background: color-mix(in srgb, var(--text) 26%, transparent) !important; }
+input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: none; border-radius: 50%; background: var(--text) !important; }
