@@ -10546,11 +10546,6 @@ class NeonScopeApp {
     this._applyAccent(colors.chart, s.accentAlpha, { silent: true, noPersist: true });
     // 自动明暗：由「窗口色」的亮度决定，浅底自动走浅色模式，深底走深色模式。
     // 手动在 界面 → 明暗模式 里指定 dark / light 时以手动为准。
-    // 明暗与可读性必须以「底色」为准：窗口色可能和底色明暗相反
-    const bgLum = luminance(colors.bg);
-    const autoMode = bgLum > 0.5 ? 'light' : 'dark';
-    const mode = s.uiMode === 'light' || s.uiMode === 'dark' ? s.uiMode : autoMode;
-    document.body.dataset.uiMode = mode;
     // WCAG 相对亮度：必须先把 sRGB 通道线性化，不能直接用加权平均
     const relLum = (hex) => {
       const { r, g, b } = hexToRgb(hex);
@@ -10565,10 +10560,18 @@ class NeonScopeApp {
       const lb = relLum(b);
       return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
     };
-    // 正文对底色不足 4.5:1 时，直接换成黑/白，避免深底黑字整页消失
-    let textColor = colors.text;
-    if (ratioTo(textColor, colors.bg) < 4.5) {
-      textColor = relLum(colors.bg) > 0.5 ? '#141018' : '#f7eef3';
+    // 文字同时落在「底色」与「面板色」上，两个都要够对比度才算可读
+    const surfaces = [colors.bg, colors.window];
+    const worstRatio = (hex) => Math.min(...surfaces.map((surface) => ratioTo(hex, surface)));
+    const panelLum = relLum(colors.window);
+    const autoMode = panelLum > 0.5 ? 'light' : 'dark';
+    const mode = s.uiMode === 'light' || s.uiMode === 'dark' ? s.uiMode : autoMode;
+    document.body.dataset.uiMode = mode;
+    // 候选：用户选的字符色 → 黑 / 白。取「在两个底上最差对比度最高」的那个
+    const candidates = [colors.text, '#141018', '#f7eef3'];
+    let textColor = candidates.reduce((best, item) => (worstRatio(item) > worstRatio(best) ? item : best), candidates[0]);
+    if (worstRatio(textColor) < 4.5) {
+      textColor = panelLum > 0.5 ? '#141018' : '#f7eef3';
     }
     const root = document.documentElement;
     const set = (name, value) => root.style.setProperty(name, value);
