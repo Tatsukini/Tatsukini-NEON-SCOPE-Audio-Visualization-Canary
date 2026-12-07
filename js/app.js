@@ -2282,6 +2282,14 @@ class NeonScopeApp {
     });
     this.dom.pluginCheckUpdates?.addEventListener('click', () => this._checkPluginUpdates());
     this.dom.pluginImportLocal?.addEventListener('click', () => this.dom.pluginFolder?.click());
+    $('#addonPackExport')?.addEventListener('click', () => this._exportAddonPack());
+    $('#addonPackImport')?.addEventListener('click', () => $('#addonPackFile')?.click());
+    $('#addonPackFile')?.addEventListener('change', () => {
+      const input = $('#addonPackFile');
+      const file = input?.files?.[0];
+      if (input) input.value = '';
+      if (file) this._importAddonPackFile(file);
+    });
     this.dom.pluginFolder?.addEventListener('change', () => {
       const files = Array.from(this.dom.pluginFolder.files || []);
       this.dom.pluginFolder.value = '';
@@ -5018,6 +5026,163 @@ class NeonScopeApp {
     return { manifest, code, source: `pnpm:${pkg}`, version };
   }
 
+  // ── 整合包（.neonaddpk）──────────────────────────────────────────
+  // 结构：info.json + addon_list.json + local_pack/<id>/…（本地插件源码）
+  _addonPackName() {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    return `NEON-addonpack-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+  }
+
+  async _exportAddonPack() {
+    const records = this._pluginRecords();
+    if (!records.length) {
+      this._toast('还没有安装插件，没什么可导出的', 'info', 2600);
+      return;
+    }
+    const encoder = new TextEncoder();
+    const entries = [];
+    const remote = [];
+    const locals = [];
+    for (const record of records) {
+      const source = String(record.source || '');
+      if (source.startsWith('local:')) locals.push(record);
+      else remote.push({ id: record.id, name: record.name, source, version: record.version || '0.0.0', enabled: record.enabled !== false });
+    }
+    const name = this._addonPackName();
+    const info = {
+      format: 'neonaddpk',
+      formatVersion: 1,
+      name,
+      version: '1.0.0',
+      author: 'NEON//SCOPE',
+      createdAt: new Date().toISOString(),
+      app: APP_VERSION_TAG,
+      description: `整合包，包含 ${remote.length} 个远程插件与 ${locals.length} 个本地插件`,
+    };
+    entries.push({ name: 'info.json', data: encoder.encode(JSON.stringify(info, null, 2)) });
+    const addonList = {
+      format: 'neonaddpk',
+      formatVersion: 1,
+      pinned: true,
+      autoUpgrade: false,
+      createdAt: info.createdAt,
+      plugins: remote,
+      local: locals.map((record) => ({ id: record.id, name: record.name, version: record.version || '0.0.0', path: `local_pack/${record.id}` })),
+    };
+    entries.push({ name: 'addon_list.json', data: encoder.encode(JSON.stringify(addonList, null, 2)) });
+    for (const record of locals) {
+      const entry = String(record.entry || 'index.js').replace(/^\.\//, '');
+      const manifest = {
+        ...(record.manifest || {}),
+        name: record.name,
+        id: record.id,
+        version: record.version || '0.0.0',
+        entry,
+        apiVersion: Number(record.manifest?.apiVersion) || 3,
+        permissions: record.manifest?.permissions || ['modules'],
+      };
+      entries.push({ name: `local_pack/${record.id}/plugin.json`, data: encoder.encode(JSON.stringify(manifest, null, 2)) });
+      entries.push({ name: `local_pack/${record.id}/${entry}`, data: encoder.encode(String(record.code || '')) });
+      if (typeof record.iconData === 'string' && record.iconData.startsWith('data:image/')) {
+        const base64 = record.iconData.split(',')[1] || '';
+        const binary = atob(base64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+        entries.push({ name: `local_pack/${record.id}/icon.png`, data: bytes });
+      }
+    }
+    entries.push({
+      name: 'README.txt',
+      data: encoder.encode([
+        'NEON//SCOPE 整合包（.neonaddpk）',
+        '',
+        'zip 结构：',
+        '  info.json        整合包基本信息（名称 / 版本 / 创建时间 / 宿主版本）',
+        '  addon_list.json  所需插件清单，含版本号；合并时不会自动升级已安装插件',
+        '  local_pack/      本地插件源码，导入时自动放入插件目录',
+        '',
+        '这个压缩包就是一个普通 zip，扩展名只是约定。',
+      ].join('\n')),
+    });
+    const zip = await createZip(entries);
+    const blob = new Blob([zip], { type: 'application/zip' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${name}.neonaddpk`;
+    a.click();
+    URL.revokeObjectURL(url);
+    this._toast(`已导出整合包：${remote.length} 个远程插件 · ${locals.length} 个本地插件`, 'success', 4200);
+    return addonList;
+  }
+
+  async _importAddonPackFile(file) {
+    if (!file) return;
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const files = await readZip(bytes);
+      const decoder = new TextDecoder();
+      const readJson = (path) => {
+        const data = files.get(path);
+        return data ? JSON.parse(decoder.decode(data)) : null;
+      };
+      const list = readJson('addon_list.json');
+      if (!list) throw new Error('整合包里缺少 addon_list.json');
+      const info = readJson('info.json') || {};
+      const installed = new Map(this._pluginRecords().map((item) => [item.id, item]));
+
+      // 本地插件：把 local_pack 下的文件还原成 File 列表，走本地安装流程
+      const groups = new Map();
+      for (const [path, data] of files) {
+        if (!path.startsWith('local_pack/')) continue;
+        const relative = path.slice('local_pack/'.length);
+        const [dir, ...rest] = relative.split('/');
+        if (!dir || !rest.length) continue;
+        if (!groups.has(dir)) groups.set(dir, []);
+        const fileName = rest.join('/');
+        const fake = new File([data], fileName.split('/').pop(), { type: 'text/plain' });
+        Object.defineProperty(fake, 'webkitRelativePath', { value: `${dir}/${fileName}` });
+        groups.get(dir).push(fake);
+      }
+      let localInstalled = 0;
+      for (const [, group] of groups) {
+        try {
+          await this._installLocalPluginFiles(group);
+          localInstalled += 1;
+        } catch (err) {
+          this._toast(`本地插件导入失败：${err.message}`, 'error', 4200);
+        }
+      }
+
+      // 远程插件：已装的一律跳过，不自动升级；只补缺
+      let remoteInstalled = 0;
+      const skipped = [];
+      for (const item of list.plugins || []) {
+        const source = String(item.source || '');
+        const existing = installed.get(item.id);
+        if (existing) {
+          if (String(existing.version) !== String(item.version)) skipped.push(`${item.name}（已装 ${existing.version}，包内 ${item.version}，不自动升级）`);
+          continue;
+        }
+        try {
+          const kind = source.startsWith('pnpm:') ? 'pnpm' : 'github';
+          const target = source.includes(':') ? source.slice(source.indexOf(':') + 1) : source;
+          await this._installPluginSource(kind, target);
+          remoteInstalled += 1;
+        } catch (err) {
+          this._toast(`安装 ${item.name} 失败：${err.message}`, 'error', 5000);
+        }
+      }
+      const parts = [`本地 ${localInstalled} 个`, `远程 ${remoteInstalled} 个`];
+      if (skipped.length) parts.push(`跳过 ${skipped.length} 个（版本不同，未升级）`);
+      this._toast(`整合包「${info.name || file.name}」导入完成：${parts.join(' · ')}`, 'success', 5200);
+      this._renderPluginManager();
+    } catch (err) {
+      this._toast(`整合包导入失败：${err.message}`, 'error', 6000);
+    }
+  }
+
   async _installPlugin(kind) {
     const raw = this.dom.pluginSourceInput?.value || '';
     try {
@@ -5761,6 +5926,8 @@ class NeonScopeApp {
   }
 
   async _loadEnabledPlugins() {
+    // 每次加载插件前先核对 API 模组（插件管理器）在不在，缺了就按当前频道自动下载
+    await this._ensureAddonApi();
     const records = this._orderedPluginRecords(this._pluginRecords());
     for (const record of records) {
       if (!record.enabled) continue;
@@ -5769,6 +5936,22 @@ class NeonScopeApp {
     this._restorePluginModulesFromStorage();
     this._renderPluginManager();
     this._emitPluginHook('app:plugins-ready', { count: records.length });
+  }
+
+  /** API 模组（Addon Manager）自检：缺失时静默补装一次，失败不阻塞启动 */
+  async _ensureAddonApi() {
+    try {
+      if (this._pluginManagerAvailable()) return true;
+      await this._installAddonManager();
+      if (this._pluginManagerAvailable()) {
+        this._toast('已自动安装 API 模组（插件管理器）', 'success', 3200);
+        return true;
+      }
+      return false;
+    } catch (err) {
+      console.warn('[NEON//SCOPE] API 模组自动安装失败：', err);
+      return false;
+    }
   }
 
   /**
