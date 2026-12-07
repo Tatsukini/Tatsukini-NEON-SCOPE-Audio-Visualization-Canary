@@ -10546,15 +10546,24 @@ class NeonScopeApp {
     this._applyAccent(colors.chart, s.accentAlpha, { silent: true, noPersist: true });
     // 自动明暗：由「窗口色」的亮度决定，浅底自动走浅色模式，深底走深色模式。
     // 手动在 界面 → 明暗模式 里指定 dark / light 时以手动为准。
-    const windowLum = luminance(colors.window);
-    const autoMode = windowLum > 0.5 ? 'light' : 'dark';
+    // 明暗与可读性必须以「底色」为准：窗口色可能和底色明暗相反
+    const bgLum = luminance(colors.bg);
+    const autoMode = bgLum > 0.5 ? 'light' : 'dark';
     const mode = s.uiMode === 'light' || s.uiMode === 'dark' ? s.uiMode : autoMode;
     document.body.dataset.uiMode = mode;
-    // 文字与窗口亮度太接近时自动反向，保证可读性
-    const textLum = luminance(colors.text);
+    const relativeLum = (hex) => {
+      const v = luminance(hex);
+      return v;
+    };
+    const ratioTo = (a, b) => {
+      const la = relativeLum(a);
+      const lb = relativeLum(b);
+      return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    };
+    // 正文对底色不足 4.5:1 时，直接换成黑/白，避免深底黑字整页消失
     let textColor = colors.text;
-    if (Math.abs(textLum - windowLum) < 0.28) {
-      textColor = windowLum > 0.5 ? '#141018' : '#f7eef3';
+    if (ratioTo(textColor, colors.bg) < 4.5) {
+      textColor = bgLum > 0.5 ? '#141018' : '#f7eef3';
     }
     const root = document.documentElement;
     const set = (name, value) => root.style.setProperty(name, value);

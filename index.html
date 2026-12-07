@@ -1658,6 +1658,11 @@
     <div class="drag-card"><svg class="icon"><use href="#i-wave"/></svg><strong>松开以载入</strong><span>支持音频与 MIDI 文件</span></div>
   </div>
 
+  <script type="module">
+    // 崩溃处理器必须先于主程序加载：启动阶段出错也要能显示出来
+    import { installCrashHandler } from './js/crash.js';
+    installCrashHandler({ build: '__NEON_BUILD__' });
+  </script>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>
