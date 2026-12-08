@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   --accent: #ff4f8b;
   --accent-rgb: 255, 79, 139;
   --accent-solid: #ff4f8b;
@@ -3136,47 +3136,6 @@ body[data-ui-mode="light"] .shortcut-search input { color: #3a304f; }
 
 .plugin-inset-section .plugin-section-body { display: grid; gap: 10px; }
 
-/* ── 界面形状层（不含任何配色）──────────────────────────────
-   配色只由四色方案（--bg / --panel / --text / --accent）决定，
-   这两个形状变体只改圆角、描边与阴影强度。 */
-body[data-ui-shape="default"] { --ui-radius: 12px; --ui-radius-sm: 8px; }
-body[data-ui-shape="paper"] { --ui-radius: 0px; --ui-radius-sm: 0px; }
-
-body[data-ui-shape="default"] .card,
-body[data-ui-shape="default"] .panel,
-body[data-ui-shape="default"] .inspector-section,
-body[data-ui-shape="default"] .setting-block,
-body[data-ui-shape="default"] .theme-card,
-body[data-ui-shape="default"] .btn,
-body[data-ui-shape="default"] button,
-body[data-ui-shape="default"] input,
-body[data-ui-shape="default"] select,
-body[data-ui-shape="default"] .modal-card,
-body[data-ui-shape="default"] .window-card {
-  border-radius: var(--ui-radius);
-}
-
-body[data-ui-shape="paper"] .card,
-body[data-ui-shape="paper"] .panel,
-body[data-ui-shape="paper"] .inspector-section,
-body[data-ui-shape="paper"] .setting-block,
-body[data-ui-shape="paper"] .theme-card,
-body[data-ui-shape="paper"] .btn,
-body[data-ui-shape="paper"] button,
-body[data-ui-shape="paper"] input,
-body[data-ui-shape="paper"] select,
-body[data-ui-shape="paper"] .modal-card,
-body[data-ui-shape="paper"] .window-card {
-  border-radius: var(--ui-radius);
-  box-shadow: none;
-}
-
-body[data-ui-shape="paper"] .setting-block,
-body[data-ui-shape="paper"] .inspector-section,
-body[data-ui-shape="paper"] .theme-card {
-  border: 1px solid var(--line);
-}
-
 /* ── 插件信息卡可读性：之前字号 6–8px + --dim，暗色主题下几乎看不清 */
 .plugin-card { background: var(--panel-2); border: 1px solid var(--line); }
 .plugin-card-name { font-size: 11px; color: var(--text); opacity: 1; }
@@ -3202,142 +3161,34 @@ body[data-ui-mode="light"] .plugin-card-name { color: var(--text); }
 }
 .plugin-card-head { display: flex; align-items: center; gap: 8px; }
 
-/* ── 严格四色：边框 / 按钮 / 次级文字一律取自「文字色」，不再混入霓虹洋红 */
-.panel, .card, .inspector-section, .setting-block, .source-card, .module-card,
-.module-row, .field-row, .midi-card, .timeline, .anim-form, .list-row,
-.window-card, .plugin-card, .theme-card, .export-adv-field, .selection-card {
-  border-color: color-mix(in srgb, var(--text) 16%, transparent) !important;
-}
-.mini-action, .btn.ghost, .icon-btn, .field-row input, .field-row select,
-.setting-block input[type="text"], .setting-block select {
-  background: color-mix(in srgb, var(--text) 5%, transparent) !important;
-  border-color: color-mix(in srgb, var(--text) 14%, transparent) !important;
-  color: var(--text) !important;
-}
-.section-head em, .brand-sub, .eyebrow, .field-label, .setting-block-head em,
-.plugin-card-meta, .timecode, .module-meta {
-  color: var(--muted) !important;
-}
-.mini-action:hover, .btn.ghost:hover, .icon-btn:hover {
-  background: color-mix(in srgb, var(--text) 11%, transparent) !important;
-  color: var(--text) !important;
-}
-.panel-resizer, .subpanel-resizer {
-  background: color-mix(in srgb, var(--text) 10%, transparent) !important;
+
+/* ── 形状层：只改圆角 / 描边 / 阴影，不涉及任何颜色（形状与配色解耦） */
+body[data-ui-shape="default"] { --ui-radius: 12px; }
+body[data-ui-shape="paper"] { --ui-radius: 0px; }
+
+body[data-ui-shape="default"] .card,
+body[data-ui-shape="default"] .inspector-section,
+body[data-ui-shape="default"] .setting-block,
+body[data-ui-shape="default"] .theme-card,
+body[data-ui-shape="default"] .plugin-card,
+body[data-ui-shape="default"] button,
+body[data-ui-shape="default"] input,
+body[data-ui-shape="default"] select,
+body[data-ui-shape="default"] .modal-card,
+body[data-ui-shape="default"] .toast {
+  border-radius: var(--ui-radius);
 }
 
-/* ── Paper：全直角，覆盖一切圆角（画布与图片除外） */
-body[data-ui-shape="paper"] *:not(canvas):not(img):not(svg):not(path) {
-  border-radius: 0 !important;
+body[data-ui-shape="paper"] .card,
+body[data-ui-shape="paper"] .inspector-section,
+body[data-ui-shape="paper"] .setting-block,
+body[data-ui-shape="paper"] .theme-card,
+body[data-ui-shape="paper"] .plugin-card,
+body[data-ui-shape="paper"] button,
+body[data-ui-shape="paper"] input,
+body[data-ui-shape="paper"] select,
+body[data-ui-shape="paper"] .modal-card,
+body[data-ui-shape="paper"] .toast {
+  border-radius: var(--ui-radius);
+  box-shadow: none;
 }
-
-/* ── 全局四色收敛（最终层）─────────────────────────────
-   文字：正文一律 --text，说明性文字一律 --muted；
-   边框：一律取文字色透明度，不再出现霓虹洋红；
-   滑轨 / 滑块：取文字色，深色浅色都可见。 */
-body { color: var(--text); }
-
-body :where(p, span, label, b, strong, li, div, h1, h2, h3, h4, h5, output, button, select, option, textarea, input) {
-  color: var(--text) !important;
-}
-body :where(em, small, .section-help, .module-about, .plugin-addon-note, .brand-sub,
-  .plugin-card-meta, .eyebrow, .field-label, .setting-block-head em, .section-head em) {
-  color: var(--muted) !important;
-}
-
-body :where(div, section, article, aside, header, footer, label, button, input, select, textarea, li, table, td, th, hr, .panel, .card) {
-  border-color: color-mix(in srgb, var(--text) 16%, transparent) !important;
-}
-body :where(button, input, select, textarea, .mini-action, .btn, .icon-btn) {
-  background-color: color-mix(in srgb, var(--text) 6%, transparent) !important;
-}
-body :where(button, .mini-action, .btn):hover {
-  background-color: color-mix(in srgb, var(--text) 12%, transparent) !important;
-}
-
-input[type="range"] { -webkit-appearance: none; background: transparent; }
-input[type="range"]::-webkit-slider-runnable-track {
-  height: 4px; border-radius: 999px;
-  background: color-mix(in srgb, var(--text) 26%, transparent) !important;
-}
-input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px;
-  border-radius: 50%; border: none;
-  background: var(--text) !important;
-}
-input[type="range"]::-moz-range-track { height: 4px; background: color-mix(in srgb, var(--text) 26%, transparent) !important; }
-input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: none; border-radius: 50%; background: var(--text) !important; }
-
-/* ── 检查器留白：原排版行距 13px、滑块高 2px，视觉上挤成一团 */
-.inspector-section {
-  padding: 18px var(--gutter) 20px !important;
-  border-bottom: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
-}
-.inspector-section + .inspector-section { margin-top: 2px; }
-.section-head { margin-bottom: 16px !important; }
-.section-help { margin: 10px 0 14px !important; line-height: 1.65 !important; }
-
-.field-row { gap: 12px !important; margin: 18px 0 !important; }
-.field-label { font-size: 11px !important; letter-spacing: .02em; }
-.field-label output { font-size: 10px !important; }
-
-.check-row { margin: 14px 0 !important; gap: 10px !important; }
-.geometry, .geometry-grid { row-gap: 14px !important; column-gap: 12px !important; }
-
-.side-scroll { padding: 10px 18px 28px !important; }
-.module-color-well { margin: 14px 0 10px !important; }
-
-input[type="range"] { margin: 6px 0 2px !important; }
-
-/* ── 间距令牌（配色之外的统一尺度，后续模块化直接复用） */
-:root {
-  --gutter: 20px;      /* 面板左右留白 */
-  --pad-y: 18px;       /* 板块上下留白 */
-  --gap-row: 18px;     /* 表单行间距 */
-  --gap-tight: 10px;
-  --radius-sm: 6px;
-}
-
-/* 检查器：左右必须留白，避免文字贴边、滑条顶到边缘 */
-.inspector-section {
-  padding: var(--pad-y) var(--gutter) !important;
-}
-.inspector-section > * { max-width: 100%; }
-
-/* 侧栏滚动区不再额外挤压，留白交给板块自己 */
-.side-scroll { padding: 8px 0 24px !important; }
-.side-scroll > * { margin-left: 0; margin-right: 0; }
-
-/* 板块内的控件再向内收一档，形成两级留白 */
-.inspector-section .field-row,
-.inspector-section .check-row,
-.inspector-section .section-help,
-.inspector-section .module-about,
-.inspector-section #pluginInspectorSections {
-  padding-left: 2px;
-  padding-right: 2px;
-}
-
-/* 插件 inline 区块与宿主板块对齐 */
-.plugin-inset-section {
-  margin: var(--gap-row) 0 0;
-  padding: var(--gap-row) var(--gutter) 0;
-  border-top: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
-}
-.plugin-inset-section .section-head.section-subhead { margin-bottom: 12px !important; }
-
-/* 几何四宫格：列间距与行间距都拉开 */
-.geometry, .geometry-grid, .inspector-section .field-grid {
-  gap: var(--gap-tight) var(--gutter) !important;
-}
-
-/* ── 提示框跟随四色：底色用面板色，文字用正文色，避免深底深字 */
-.toast, .toast-stack .toast {
-  background: color-mix(in srgb, var(--panel) 96%, transparent) !important;
-  border: 1px solid color-mix(in srgb, var(--text) 18%, transparent) !important;
-  color: var(--text) !important;
-  box-shadow: 0 15px 45px color-mix(in srgb, var(--bg) 70%, transparent) !important;
-  backdrop-filter: blur(6px);
-}
-.toast strong, .toast b { color: var(--text) !important; }
-.toast .toast-meta, .toast small { color: var(--muted) !important; }

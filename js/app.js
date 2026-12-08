@@ -1,4 +1,4 @@
-﻿// Copyright (C) 2026 Tatsukini
+// Copyright (C) 2026 Tatsukini
 import {
   STAGE_W, STAGE_H, MODULE_DEFS, MODULE_ORDER, DEFAULT_SETTINGS,
   EXPORT_QUALITIES, LAYOUT_PRESETS, makeStudioLayout, makeScopeLayout, makeMinimalLayout,
@@ -5224,8 +5224,7 @@ class NeonScopeApp {
     a.href = url;
     a.download = `${name}.neonaddpk`;
     a.click();
-    // 立即释放会让慢速下载中途失败，延时回收
-    setTimeout(() => URL.revokeObjectURL(url), 15000);
+    URL.revokeObjectURL(url);
     this._toast(`已导出整合包：${remote.length} 个远程插件 · ${locals.length} 个本地插件`, 'success', 4200);
     return addonList;
   }
@@ -10868,21 +10867,17 @@ class NeonScopeApp {
       const lb = relLum(b);
       return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
     };
-    // 文字同时落在「底色」与「面板色」上，两个都要够对比度才算可读
-    const surfaces = [colors.bg, colors.window];
-    const worstRatio = (hex) => Math.min(...surfaces.map((surface) => ratioTo(hex, surface)));
-    const panelLum = relLum(colors.window);
-    const autoMode = panelLum > 0.5 ? 'light' : 'dark';
+    // 明暗与可读性以「底色」为准
+    const bgLum = relLum(colors.bg);
+    const autoMode = bgLum > 0.5 ? 'light' : 'dark';
     const mode = s.uiMode === 'light' || s.uiMode === 'dark' ? s.uiMode : autoMode;
     document.body.dataset.uiMode = mode;
-    // 候选：用户选的字符色 → 黑 / 白。取「在两个底上最差对比度最高」的那个
-    const candidates = [colors.text, '#141018', '#f7eef3'];
-    let textColor = candidates.reduce((best, item) => (worstRatio(item) > worstRatio(best) ? item : best), candidates[0]);
-    if (worstRatio(textColor) < 4.5) {
-      textColor = panelLum > 0.5 ? '#141018' : '#f7eef3';
+    // 用户选的字符色对底色不足时换黑/白
+    let textColor = colors.text;
+    if (ratioTo(textColor, colors.bg) < 4.5) {
+      textColor = bgLum > 0.5 ? '#141018' : '#f7eef3';
     }
-    // 底色与面板色明暗相反时，单一文字色不可能同时满足两者。
-    // 文字主要落在面板上，因此保证面板可读，再把页面底色向面板靠拢到可读为止。
+    // 底色与面板色明暗相反时，把页面底色向面板靠拢到可读为止
     let bgColor = colors.bg;
     let guard = 0;
     while (ratioTo(textColor, bgColor) < 4.5 && guard < 20) {
