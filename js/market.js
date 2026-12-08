@@ -1,4 +1,4 @@
-// 插件市场客户端（协议见 docs/MARKET_API.md / To Do 01）
+﻿// 插件市场客户端（协议见 docs/MARKET_API.md / To Do 01）
 // 远程模式：标准 /v1/market/* 接口
 // 本地聚合：已安装与曾安装插件的 GitHub / npm 来源
 
@@ -136,14 +136,33 @@ export function compareVersion(a, b) {
   return 0;
 }
 
-/** 作者仓库扫描：列出该用户下所有插件仓库（名称前缀匹配） */
-export async function collectAuthorSources(author, prefix = 'Tatsukini-Neon-') {
+/** 开发者全量：该用户名下所有插件仓库 + 其 npm 包 */
+export async function collectAuthorSources(author) {
+  const out = [];
+  const seen = new Set();
+  const push = (item) => {
+    if (!item?.source || seen.has(item.source)) return;
+    seen.add(item.source);
+    out.push(item);
+  };
   try {
     const repos = await getJson(`https://api.github.com/users/${encodeURIComponent(author)}/repos?per_page=100&sort=updated`);
-    return (Array.isArray(repos) ? repos : [])
-      .filter((repo) => !repo.archived && String(repo.name || '').startsWith(prefix))
-      .map((repo) => ({ id: repo.name, name: repo.name, source: `github:${repo.full_name}`, version: '' }));
-  } catch {
-    return [];
-  }
+    for (const repo of Array.isArray(repos) ? repos : []) {
+      if (repo.archived || repo.fork) continue;
+      // 插件仓库：名称含 Neon，或描述里包含 NEON//SCOPE
+      const name = String(repo.name || '');
+      const desc = String(repo.description || '').toLowerCase();
+      if (!/neon/i.test(name) && !desc.includes('neon//scope')) continue;
+      push({ id: name, name, source: `github:${repo.full_name}`, version: '' });
+    }
+  } catch { /* 网络不可用时静默 */ }
+  try {
+    const search = await getJson(`https://registry.npmjs.org/-/v1/search?text=maintainer:${encodeURIComponent(author)}&size=100`);
+    for (const item of search?.objects || []) {
+      const pkg = item?.package;
+      if (!pkg?.name) continue;
+      push({ id: pkg.name, name: pkg.name, source: `pnpm:${pkg.name}`, version: pkg.version || '' });
+    }
+  } catch { /* 忽略 npm 失败 */ }
+  return out;
 }
