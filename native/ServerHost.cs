@@ -1042,7 +1042,7 @@ internal sealed class ServerHost : IAsyncDisposable
                     });
                     // 伪 Hi-Res（>48k）与伪杜比（6 声道）都会显著增加编码量，按时长与音频负载分级超时
                     var audioLoadFactor = (sampleRate > 48000 ? 2.0 : 1.0) * (audioChannels == 6 ? 2.0 : 1.0);
-                    var timeoutMinutes = Math.Min(120, (15 / playbackRate) * audioLoadFactor);
+                    var timeoutMinutes = Math.Min(180, (30 / playbackRate) * audioLoadFactor);
                     timeoutCts.CancelAfter(TimeSpan.FromMinutes(timeoutMinutes));
                     try
                     {
@@ -1076,6 +1076,7 @@ internal sealed class ServerHost : IAsyncDisposable
                 if (logJob?.Cancelled == true) break;
                 var current = attempts[attempt];
                 if (attempt > 0) logJob?.Push($"硬件编码失败，回退软件编码 {current}");
+                    logJob?.Push($"[ffmpeg] 尝试编码器 {current} · {container}/{audioCodec} {sampleRate}Hz {audioChannels}ch");
                 var result = await RunAttemptAsync(current);
                 code = result.Code;
                 errorText = result.ErrorText;
