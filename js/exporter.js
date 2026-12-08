@@ -227,10 +227,10 @@ export class VideoExporter {
   }
 
   _log(line) {
-    // 同步到原生日志窗口（失败静默：浏览器直开时没有该接口）
-    fetch("/api/log", { method: "POST", body: text, headers: { "X-Log-Level": "info" } }).catch(() => {});
     const text = String(line ?? '');
     if (!text) return;
+    // 同步到原生日志窗口（失败静默：浏览器直开时没有该接口）
+    fetch('/api/log', { method: 'POST', body: text, headers: { 'X-Log-Level': 'info' } }).catch(() => {});
     for (const part of text.split(/\r?\n/)) {
       if (part.trim()) this.clientLog.push(part);
     }
