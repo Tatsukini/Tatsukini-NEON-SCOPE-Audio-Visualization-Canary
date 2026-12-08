@@ -149,10 +149,14 @@ export async function collectAuthorSources(author) {
     const repos = await getJson(`https://api.github.com/users/${encodeURIComponent(author)}/repos?per_page=100&sort=updated`);
     for (const repo of Array.isArray(repos) ? repos : []) {
       if (repo.archived || repo.fork) continue;
-      // 插件仓库：名称含 Neon，或描述里包含 NEON//SCOPE
       const name = String(repo.name || '');
       const desc = String(repo.description || '').toLowerCase();
-      if (!/neon/i.test(name) && !desc.includes('neon//scope')) continue;
+      // 排除应用本体仓库（NEON//SCOPE 主程序与其 Canary 分支）
+      const isApplication = /neon[\\s_-]?scope|audio[-\\s]?visualization/i.test(name) || desc.includes('audio visualizer');
+      if (isApplication) continue;
+      // 插件仓库：名称以 Tatsukini-Neon- 开头，或描述里写明插件
+      const looksPlugin = /^tatsukini-neon-/i.test(name) || desc.includes('neon//scope 插件') || desc.includes('neon//scope plugin');
+      if (!looksPlugin) continue;
       push({ id: name, name, source: `github:${repo.full_name}`, version: '' });
     }
   } catch { /* 网络不可用时静默 */ }
