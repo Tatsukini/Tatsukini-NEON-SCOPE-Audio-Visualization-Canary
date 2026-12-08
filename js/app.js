@@ -17,7 +17,7 @@ import { resolveTimeSignature, formatTimeSignature, parseTimeSignature, parseKey
 import { Visualizer } from './visualizer.js';
 import { VideoExporter, downloadBlob, checkFfmpeg, sanitizeFilename, pickMime, pickDirectMime, convertTempEstimate, resampleBuffer, encodeWav } from './exporter.js';
 import { registerPluginDrawer, unregisterPluginDrawer } from './modules.js';
-import { createMarketClient, collectMarketSources, aggregateLocalMarket, compareVersion } from './market.js';
+import { createMarketClient, collectMarketSources, collectAuthorSources, aggregateLocalMarket, compareVersion } from './market.js';
 import { Sfx } from './sfx.js';
 import { LANGUAGES, normalizeLanguage, setLanguage, getLanguage, t, applyStaticDom } from './i18n.js';
 
@@ -5351,6 +5351,12 @@ class NeonScopeApp {
         const records = this._pluginRecords();
         const history = this._pluginHistory();
         const sources = collectMarketSources(records, history);
+        // 作者仓库：把 Tatsukini 名下的插件仓库也纳入本地聚合
+        const authorSources = await collectAuthorSources('Tatsukini');
+        const knownSources = new Set(sources.map((item) => item.source));
+        for (const item of authorSources) {
+          if (!knownSources.has(item.source)) sources.push(item);
+        }
         if (!sources.length) {
           if (status) status.textContent = '本地聚合：没有可查询的来源';
           list.innerHTML = '<p class="section-help">还没有安装过插件，安装后会在这里列出可下载版本。</p>';

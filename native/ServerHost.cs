@@ -963,7 +963,8 @@ internal sealed class ServerHost : IAsyncDisposable
                 }
                 if (container == "mp4" || container == "mov") list.AddRange(new[] { "-movflags", "+faststart" });
                 list.AddRange(new[] { "-c:a", audioEncoder, "-b:a", $"{audioBitrate}k" });
-                list.AddRange(new[] { "-ar", audioCodec == "opus" ? "48000" : sampleRate.ToString() });
+                // 音频转码/重采样尽量吃满多核（-threads 0 交给 ffmpeg 自动分配）
+                    list.AddRange(new[] { "-threads", "0", "-ar", audioCodec == "opus" ? "48000" : sampleRate.ToString() });
                 // 伪杜比：矩阵上混到 6 声道（模拟，不是真正的 Dolby 编码）。
                 if (audioChannels == 6) list.AddRange(new[] { "-ac", "6", "-channel_layout", "5.1" });
                 list.AddRange(new[] { "-shortest", outputPath });

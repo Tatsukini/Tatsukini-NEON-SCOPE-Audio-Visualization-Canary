@@ -1,4 +1,4 @@
-﻿// Copyright (C) 2026 Tatsukini
+// Copyright (C) 2026 Tatsukini
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // 界面多语言。键名用点分小写，值里 {name} 形式的占位符由 t() 替换。
@@ -101,6 +101,7 @@ const zh = {
   'settings.block.uiScale': "界面缩放",
   'settings.block.layout': "布局预设",
   'settings.block.display': "界面显示",
+  'settings.block.chroma': "色差震动（常驻）",
   'settings.block.sfx': "界面音效",
   'settings.block.previewFps': "预览帧率",
   'settings.block.bgMotion': "背景图片动效",
@@ -194,6 +195,7 @@ const en = {
   'help.kbFocus': "Focus preview",
   'help.kbLoop': "Loop",
   'settings.block.uiTheme': "UI theme",
+  'settings.block.chroma': "Chroma shake (persistent)",
   'settings.block.language': "Language",
   'settings.block.uiScale': "UI scale",
   'settings.block.layout': "Layout presets",

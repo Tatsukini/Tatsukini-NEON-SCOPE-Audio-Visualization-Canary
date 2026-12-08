@@ -135,3 +135,15 @@ export function compareVersion(a, b) {
   }
   return 0;
 }
+
+/** 作者仓库扫描：列出该用户下所有插件仓库（名称前缀匹配） */
+export async function collectAuthorSources(author, prefix = 'Tatsukini-Neon-') {
+  try {
+    const repos = await getJson(`https://api.github.com/users/${encodeURIComponent(author)}/repos?per_page=100&sort=updated`);
+    return (Array.isArray(repos) ? repos : [])
+      .filter((repo) => !repo.archived && String(repo.name || '').startsWith(prefix))
+      .map((repo) => ({ id: repo.name, name: repo.name, source: `github:${repo.full_name}`, version: '' }));
+  } catch {
+    return [];
+  }
+}
