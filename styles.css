@@ -3192,3 +3192,16 @@ body[data-ui-shape="paper"] .toast {
   border-radius: var(--ui-radius);
   box-shadow: none;
 }
+
+/* ── 市场入口与设置按钮平分底部占位 */
+.settings-fab-row { display: flex; gap: 8px; width: 100%; }
+.settings-fab-row .settings-fab { flex: 1 1 50%; width: 50%; }
+
+/* ── 市场列表 */
+.market-card { width: min(720px, 92vw); }
+.market-results { display: grid; gap: 10px; margin-top: 14px; max-height: 52vh; overflow: auto; }
+.market-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); }
+.market-item-main { flex: 1 1 auto; min-width: 0; }
+.market-item-name { font-size: 13px; color: var(--text); }
+.market-item-meta { font-size: 11px; color: var(--muted); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.market-item select { max-width: 140px; }

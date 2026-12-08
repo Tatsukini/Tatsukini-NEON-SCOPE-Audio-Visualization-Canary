@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
@@ -474,10 +474,16 @@
           </div>
         </div>
 
-    <button class="settings-fab" id="settingsFab" title="设置（Ctrl+,）">
+    <div class="settings-fab-row">
+      <button class="settings-fab" id="settingsFab" title="设置（Ctrl+,）">
           <svg class="icon"><use href="#i-settings"/></svg>
           <span>设置</span>
         </button>
+      <button class="settings-fab" id="marketFab" title="插件市场">
+          <svg class="icon"><use href="#i-modules"/></svg>
+          <span>市场</span>
+        </button>
+    </div>
       </aside>
     </div>
 
@@ -1659,7 +1665,25 @@
     </div>
   </div>
 
-  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+  <div class="modal-layer hidden" id="marketModal" role="dialog" aria-modal="true" aria-labelledby="marketTitle">
+  <div class="modal-backdrop" data-market-close></div>
+  <div class="modal-card market-card">
+    <div class="modal-head">
+      <div><span class="eyebrow">ADDON MARKET</span><h2 id="marketTitle">插件市场</h2></div>
+      <button class="icon-btn small" data-market-close aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <label class="field-label" style="display:block;margin-bottom:6px"><span>市场主机（留空 = 本地聚合）</span></label>
+      <input id="marketHost" type="text" placeholder="https://example.com/neon-market" />
+      <div class="archive-actions" style="margin-top:12px">
+        <button class="btn ghost" id="marketRefresh">刷新市场</button>
+        <span class="section-help" id="marketStatus"></span>
+      </div>
+      <div class="market-results" id="marketResults"></div>
+    </div>
+  </div>
+</div>
+<div class="toast-stack" id="toastStack" aria-live="polite"></div>
   <div class="drag-veil hidden" id="dragVeil">
     <div class="drag-card"><svg class="icon"><use href="#i-wave"/></svg><strong>松开以载入</strong><span>支持音频与 MIDI 文件</span></div>
   </div>

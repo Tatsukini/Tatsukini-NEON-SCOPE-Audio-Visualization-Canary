@@ -17,6 +17,7 @@ import { resolveTimeSignature, formatTimeSignature, parseTimeSignature, parseKey
 import { Visualizer } from './visualizer.js';
 import { VideoExporter, downloadBlob, checkFfmpeg, sanitizeFilename, pickMime, pickDirectMime, convertTempEstimate, resampleBuffer, encodeWav } from './exporter.js';
 import { registerPluginDrawer, unregisterPluginDrawer } from './modules.js';
+import { createMarketClient, collectMarketSources, aggregateLocalMarket, compareVersion } from './market.js';
 import { Sfx } from './sfx.js';
 import { LANGUAGES, normalizeLanguage, setLanguage, getLanguage, t, applyStaticDom } from './i18n.js';
 
@@ -1499,6 +1500,9 @@ class NeonScopeApp {
     d.helpBtn.addEventListener('click', () => this._openModal('help'));
     d.shortcutsBtn.addEventListener('click', () => this._openShortcuts());
     d.settingsFab.addEventListener('click', () => this._openSettings());
+    $('#marketFab')?.addEventListener('click', () => this._openMarket());
+    $('#marketRefresh')?.addEventListener('click', () => this._renderMarket());
+    $$('#marketModal [data-market-close]').forEach((el) => el.addEventListener('click', () => this._closeMarket()));
     d.openExportBtn.addEventListener('click', () => this._openExport());
     d.fitBtn.addEventListener('click', () => { this.visualizer._resize(); this._toast('画布已适配窗口'); });
     d.theaterBtn.addEventListener('click', () => this._toggleFocus());
@@ -5307,6 +5311,113 @@ class NeonScopeApp {
     }
   }
 
+  // ── 插件市场 ─────────────────────────────────────────────
+  _openMarket() {
+    const modal = $('#marketModal');
+    if (!modal) return;
+    modal.classList.remove('hidden');
+    const host = $('#marketHost');
+    if (host && !host.value) host.value = safeRead('neon.market.host') || '';
+    this._renderMarket();
+  }
+
+  _closeMarket() {
+    $('#marketModal')?.classList.add('hidden');
+  }
+
+  async _renderMarket() {
+    const host = String($('#marketHost')?.value || '').trim();
+    try { safeStore('neon.market.host', host); } catch { /* 存储不可用 */ }
+    const list = $('#marketResults');
+    const status = $('#marketStatus');
+    if (!list) return;
+    list.innerHTML = '';
+    if (status) status.textContent = '正在加载…';
+    try {
+      if (host) {
+        const client = createMarketClient();
+        const data = await client.list(host, { limit: 40 });
+        if (status) status.textContent = `远程市场 · ${data.total || data.items.length} 个插件`;
+        for (const item of data.items) {
+          list.appendChild(this._marketCard({
+            name: item.name || item.id,
+            version: item.latestVersion || '',
+            subtitle: `${item.author || '未知作者'} · ${(item.tags || []).join(' / ')}`,
+            sources: item.sources || [],
+          }));
+        }
+        if (!data.items.length) list.innerHTML = '<p class="section-help">市场里没有插件</p>';
+      } else {
+        const records = this._pluginRecords();
+        const history = this._pluginHistory();
+        const sources = collectMarketSources(records, history);
+        if (!sources.length) {
+          if (status) status.textContent = '本地聚合：没有可查询的来源';
+          list.innerHTML = '<p class="section-help">还没有安装过插件，安装后会在这里列出可下载版本。</p>';
+          return;
+        }
+        const entries = await aggregateLocalMarket(sources, {
+          onError: (source, err) => console.warn('[market] 聚合失败', source, err),
+        });
+        if (status) status.textContent = `本地聚合 · ${entries.length} 个插件 · ${sources.length} 个来源`;
+        for (const entry of entries) {
+          list.appendChild(this._marketCard({
+            name: entry.name,
+            version: entry.latestVersion || '',
+            subtitle: entry.source,
+            versions: entry.versions.map((v) => v.version),
+            sources: [{ type: entry.source.split(':')[0], source: entry.source }],
+          }));
+        }
+      }
+    } catch (err) {
+      if (status) status.textContent = `市场不可用：${err.message}`;
+      list.innerHTML = `<p class="section-help">${this._esc(err.message)}</p>`;
+    }
+  }
+
+  _marketCard({ name, version, subtitle = '', versions = [], sources = [] }) {
+    const card = document.createElement('div');
+    card.className = 'market-item';
+    const source = sources[0]?.source || sources[0]?.repo || '';
+    const options = (versions.length ? versions : [version]).filter(Boolean)
+      .map((v) => `<option value="${this._esc(v)}">${this._esc(v)}</option>`).join('');
+    card.innerHTML = `
+      <div class="market-item-main">
+        <div class="market-item-name">${this._esc(name)} <em style="color:var(--muted);font-style:normal">${this._esc(version || '')}</em></div>
+        <div class="market-item-meta">${this._esc(subtitle || source)}</div>
+      </div>
+      ${options ? `<select class="select">${options}</select>` : ''}
+      <button class="btn ghost" data-market-install ${source ? '' : 'disabled'}>安装</button>`;
+    const select = card.querySelector('select');
+    const button = card.querySelector('[data-market-install]');
+    button?.addEventListener('click', async () => {
+      const target = source || (sources[0]?.repo ? `github:${sources[0].repo}` : '');
+      if (!target) return;
+      button.disabled = true;
+      button.textContent = '安装中…';
+      try {
+        const kind = target.startsWith('pnpm:') ? 'pnpm' : 'github';
+        const value = target.replace(/^(github|pnpm):/, '');
+        await this._installPluginSource(kind, value);
+        await this._dedupePluginRecords({ silent: true });
+        button.textContent = '已安装';
+      } catch (err) {
+        button.disabled = false;
+        button.textContent = '安装';
+        this._toast(`安装失败：${err.message}`, 'error', 5000);
+      }
+    });
+    if (select && version) select.value = version;
+    return card;
+  }
+
+  _pluginHistory() {
+    try {
+      const parsed = JSON.parse(safeRead('neon.plugin.history') || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+  }
   async _installPlugin(kind) {
     const raw = this.dom.pluginSourceInput?.value || '';
     try {

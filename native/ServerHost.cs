@@ -965,7 +965,7 @@ internal sealed class ServerHost : IAsyncDisposable
                 list.AddRange(new[] { "-c:a", audioEncoder, "-b:a", $"{audioBitrate}k" });
                 list.AddRange(new[] { "-ar", audioCodec == "opus" ? "48000" : sampleRate.ToString() });
                 // 伪杜比：矩阵上混到 6 声道（模拟，不是真正的 Dolby 编码）。
-                if (audioChannels == 6) list.AddRange(new[] { "-ac", "6" });
+                if (audioChannels == 6) list.AddRange(new[] { "-ac", "6", "-channel_layout", "5.1" });
                 list.AddRange(new[] { "-shortest", outputPath });
                 return list;
             }
@@ -1029,7 +1029,10 @@ internal sealed class ServerHost : IAsyncDisposable
                     });
 
                     using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-                    timeoutCts.CancelAfter(TimeSpan.FromMinutes(Math.Min(60, 15 / playbackRate)));
+                    // 伪 Hi-Res（>48k）与伪杜比（6 声道）都会显著增加编码量，按时长与音频负载分级超时
+                    var audioLoadFactor = (sampleRate > 48000 ? 2.0 : 1.0) * (audioChannels == 6 ? 2.0 : 1.0);
+                    var timeoutMinutes = Math.Min(120, (15 / playbackRate) * audioLoadFactor);
+                    timeoutCts.CancelAfter(TimeSpan.FromMinutes(timeoutMinutes));
                     try
                     {
                         await process.WaitForExitAsync(timeoutCts.Token);

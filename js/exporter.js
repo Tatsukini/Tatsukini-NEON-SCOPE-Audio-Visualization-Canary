@@ -749,6 +749,13 @@ export class VideoExporter {
       const encoderLabel = encoderPref === 'auto' ? '自动（优先硬件）' : encoderPref.toUpperCase();
       this._log(`[ffmpeg] 提交转码任务 · ${codec.toUpperCase()} / ${container.toUpperCase()} · 编码器 ${encoderLabel} · CRF ${crfValue ?? 'auto'} · ${slowed ? `恢复 ${rate.toFixed(2)}× 速度` : `输出 ${fps} FPS`}`);
       const controller = new AbortController();
+      // 动态超时：伪 Hi-Res（>48k）与伪杜比（6 声道）会显著拉长编码时间
+      const audioFactor = (Number(sampleRate) > 48000 ? 2 : 1) * (Number(channels) === 6 ? 2 : 1);
+      const convertTimeoutMs = Math.min(120 * 60 * 1000, (duration * 10 + 120) * 1000 * audioFactor);
+      const convertTimer = setTimeout(() => {
+        this._log('[ffmpeg] 转码超过预期时间，已中止（可关闭伪 Hi-Res / 伪杜比后重试）');
+        controller.abort();
+      }, convertTimeoutMs);
       this._convertAbort = controller;
       this._convertLogId = logId;
       let useOriginalAudio = false;
@@ -815,7 +822,8 @@ export class VideoExporter {
         await pollLoop.catch(() => {});
         await pollOnce();
         this._emitLog(true);
-        this._convertAbort = null;
+      clearTimeout(convertTimer);
+      this._convertAbort = null;
         this._convertLogId = '';
       }
       if (this.cancelled) {
