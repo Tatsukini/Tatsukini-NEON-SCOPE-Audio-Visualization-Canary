@@ -12195,6 +12195,8 @@ class NeonScopeApp {
   }
 
   async _startExport() {
+    // 导出日志窗口默认开启：每次导出前自动弹出
+    fetch('/api/log-open', { method: 'POST' }).catch(() => {});
     if (this.state.exporting) return;
     if (!this.audio.hasAudio) { this._toast('没有可导出的音频', 'error'); return; }
     this._normalizeExportSettings();

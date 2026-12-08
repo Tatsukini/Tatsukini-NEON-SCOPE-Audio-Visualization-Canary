@@ -200,6 +200,22 @@ internal sealed class ServerHost : IAsyncDisposable
             tempFreeBytes = FreeSpaceBytes(_tempRoot),
         }));
 
+        app.MapPost("/api/log-open", () =>
+        {
+            ExportLogForm.ShowWindow();
+            return Results.Ok(new { ok = true });
+        });
+
+        // 导出日志：前端把每一步都推过来，由原生窗口实时展示
+        app.MapPost("/api/log", async (HttpContext context) =>
+        {
+            using var reader = new StreamReader(context.Request.Body, System.Text.Encoding.UTF8);
+            var body = await reader.ReadToEndAsync();
+            var level = context.Request.Headers["X-Log-Level"].FirstOrDefault() ?? "info";
+            ExportLogForm.Append(level, body);
+            return Results.Ok(new { ok = true });
+        });
+
         app.MapPost("/api/convert/cancel", (string? id) =>
         {
             var key = Regex.Replace(id ?? string.Empty, "[^A-Za-z0-9._-]", string.Empty);
