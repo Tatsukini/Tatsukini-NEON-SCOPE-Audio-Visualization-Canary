@@ -1,4 +1,4 @@
-﻿// Copyright (C) 2026 Tatsukini
+// Copyright (C) 2026 Tatsukini
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
@@ -430,6 +430,11 @@ internal sealed class ServerHost : IAsyncDisposable
             try
             {
                 try { job.Process.StandardInput.BaseStream.Close(); } catch { }
+            // 客户端断开时结束 HDR 编码进程，避免留下孤儿与临时目录
+            using var hdrAbort = context.RequestAborted.Register(() =>
+            {
+                try { if (!job.Process.HasExited) job.Process.Kill(entireProcessTree: true); } catch { }
+            });
                 await job.Process.WaitForExitAsync();
                 if (job.Process.ExitCode != 0 || !File.Exists(job.Output))
                 {
@@ -1030,6 +1035,11 @@ internal sealed class ServerHost : IAsyncDisposable
                     });
 
                     using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+                    // 客户端断开（取消 / 超时 / 关窗口）时必须结束 ffmpeg，否则会留下孤儿进程继续占用 CPU 与磁盘
+                    using var abortReg = context.RequestAborted.Register(() =>
+                    {
+                        try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
+                    });
                     // 伪 Hi-Res（>48k）与伪杜比（6 声道）都会显著增加编码量，按时长与音频负载分级超时
                     var audioLoadFactor = (sampleRate > 48000 ? 2.0 : 1.0) * (audioChannels == 6 ? 2.0 : 1.0);
                     var timeoutMinutes = Math.Min(120, (15 / playbackRate) * audioLoadFactor);
