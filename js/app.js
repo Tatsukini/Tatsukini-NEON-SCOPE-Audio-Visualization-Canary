@@ -691,7 +691,11 @@ class NeonScopeApp {
         // The host tears the WebView down as soon as this returns, so the
         // save must complete before answering. ok:false 会让宿主中断退出。
         this._flushExitAutosave()
-          .then((ok) => window.chrome.webview.postMessage({ action: 'autosave-flushed', ok: ok !== false }))
+          .then((ok) => window.chrome.webview.postMessage({
+            action: 'autosave-flushed',
+            ok: ok !== false,
+            message: ok === false ? (this._lastAutoSaveError || '自动存档未写成（原因未知）') : '',
+          }))
           .catch((err) => window.chrome.webview.postMessage({
             action: 'autosave-flushed',
             ok: false,
@@ -9297,6 +9301,7 @@ class NeonScopeApp {
       // otherwise the signature check would suppress the retry forever.
       this._autoSaveSignature = '';
       this._autoSaveDirty = true;
+      this._lastAutoSaveError = (err && (err.message || String(err))) || '未知错误';
       console.warn('Autosave failed:', err);
     } finally {
       this._autoSaveBusy = false;
@@ -9317,7 +9322,9 @@ class NeonScopeApp {
     while (this._autoSaveBusy && performance.now() < waitUntil) {
       await new Promise((resolve) => setTimeout(resolve, 60));
     }
-    return !this._autoSaveDirty && !this._autoSaveBusy;
+    const ok = !this._autoSaveDirty && !this._autoSaveBusy;
+    if (!ok && !this._lastAutoSaveError) this._lastAutoSaveError = '自动存档在 15 秒内未完成';
+    return ok;
   }
 
   _showAutosaveOverlay() {

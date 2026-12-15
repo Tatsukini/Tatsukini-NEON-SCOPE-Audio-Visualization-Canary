@@ -32,6 +32,7 @@ internal sealed class MainForm : Form
     private NotifyIcon? _tray;
     private bool _trayHintShown;
     private TaskCompletionSource<bool>? _autosaveFlush;
+    private string _lastAutosaveError = string.Empty;
     private Panel? _content;
     private TableLayoutPanel? _shell;
     private MenuStrip? _menuStrip;
@@ -1211,10 +1212,12 @@ internal sealed class MainForm : Form
         {
             _closing = false;
             _allowClose = false;
-            AppPaths.Log("Exit interrupted: final autosave failed.");
+            AppPaths.Log("Exit interrupted: final autosave failed. " + (_lastAutosaveError.Length > 0 ? "Reason: " + _lastAutosaveError : "Reason: 未返回详情"));
             var answer = MessageBox.Show(
                 this,
                 "自动存档失败，已经中断这次退出，未保存的改动还在。\n\n" +
+                "原因：" + (_lastAutosaveError.Length > 0 ? _lastAutosaveError : "未收到页面返回的具体原因（可能超时）") + "\n" +
+                "存档路径：" + (string.IsNullOrWhiteSpace(_saveFolder) ? "默认路径" : _saveFolder) + "\n\n" +
                 "可以先检查存档路径是否可写，或直接在界面上手动保存一次。\n\n" +
                 "仍要强制退出吗？（会丢失最近的改动）",
                 "NEON//SCOPE · 存档失败",
@@ -1248,7 +1251,9 @@ internal sealed class MainForm : Form
                 AppPaths.Log("Final autosave flush timed out.");
                 return false;
             }
-            return _autosaveFlush.Task.Result;
+            var okResult = _autosaveFlush.Task.Result;
+            if (!okResult && string.IsNullOrEmpty(_lastAutosaveError)) _lastAutosaveError = "页面返回自动存档失败（未提供详情）";
+            return okResult;
         }
         catch (Exception ex)
         {
