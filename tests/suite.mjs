@@ -1,4 +1,4 @@
-// NEON//SCOPE 全量测试：在无头浏览器里直接驱动真实应用
+﻿// NEON//SCOPE 全量测试：在无头浏览器里直接驱动真实应用
 // 用法：node suite.mjs  （需要 8643 页面 + 9334 CDP）
 
 const CDP = 9334;
@@ -132,6 +132,7 @@ const plugin = await evaluate(`
   app._clearPluginHooks('test-plugin');
   out.hooksCleared = app._hookNames().listeners.length;
   app._pluginRuntimes.delete('test-plugin');
+  app._savePluginRecords(app._pluginRecords().filter((r) => r.id !== 'test-plugin'));
   // 版本校验
   out.badApi = (() => { try { app._validatePluginManifest({ name: 'Tatsukini-Neon-X', apiVersion: 9 }); return 'accepted'; } catch (e) { return e.message; } })();
   // 依赖排序

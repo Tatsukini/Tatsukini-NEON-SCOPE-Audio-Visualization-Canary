@@ -1,4 +1,4 @@
-// 新功能回归：插件去重、模块级钩子
+﻿// 新功能回归：插件去重、模块级钩子
 const CDP = 9334;
 const list = await fetch(`http://127.0.0.1:${CDP}/json/list`).then((r) => r.json());
 const page = list.find((x) => x.type === 'page' && x.url.includes('8643'));
@@ -80,6 +80,7 @@ const hooks = await evaluate(`
   const out = { before: window.__mh.before, after: window.__mh.after, seenX: window.__mh.transformed, originalX };
   app._clearPluginHooks('hook-mod');
   app._pluginRuntimes.delete('hook-mod');
+  app._savePluginRecords(app._pluginRecords().filter((r) => r.id !== 'hook-mod'));
   return out;
 `);
 check('模块钩子 before/after 触发', hooks.before > 0 && hooks.after > 0, `before=${hooks.before} after=${hooks.after}`);

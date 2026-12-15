@@ -11134,6 +11134,8 @@ class NeonScopeApp {
       root.style.height = `${10000 / scale}%`;
       root.style.transform = `scale(${scale / 100})`;
     }
+    // vw/vh 不受 transform 影响：弹窗等按视口计算的尺寸要除以缩放系数，否则会被裁掉
+    document.documentElement.style.setProperty('--ui-inv', String(100 / scale));
     if (this.dom.uiScale) this.dom.uiScale.value = String(scale);
     if (this.dom.uiScaleOut) this.dom.uiScaleOut.textContent = `${scale}%`;
     if (this.dom.footerUiScale) this.dom.footerUiScale.textContent = `${scale}%`;
