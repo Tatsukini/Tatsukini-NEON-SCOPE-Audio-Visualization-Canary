@@ -66,21 +66,30 @@ export function encodeWav(buffer, { bitDepth = '24', channels = 2 } = {}) {
   writeStr(36, 'data');
   out.setUint32(40, dataSize, true);
 
-  const planar = wantSix
-    ? (() => {
-      const six = upmixToSix(buffer);
-      return Array.from({ length: 6 }, (_, c) => {
-        const arr = new Float32Array(frames);
-        for (let i = 0; i < frames; i += 1) arr[i] = six[i * 6 + c];
-        return arr;
-      });
-    })()
-    : Array.from({ length: ch }, (_, c) => buffer.getChannelData(Math.min(c, buffer.numberOfChannels - 1)));
+  // 逐样本直接取通道值，不再预先展开 6 声道中间数组：
+  // 96 kHz × 6 声道 × 4 分钟的中间数组各占 600 MB 以上，会把渲染进程拖死。
+  const srcL = buffer.getChannelData(0);
+  const srcR = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : srcL;
+  const srcCh = Array.from({ length: Math.min(2, buffer.numberOfChannels) }, (_, c) => buffer.getChannelData(c));
+  const sampleAt = (c, i) => {
+    if (wantSix) {
+      switch (c) {
+        case 0: return srcL[i] || 0;
+        case 1: return srcR[i] || 0;
+        case 2: return ((srcL[i] || 0) + (srcR[i] || 0)) * 0.5;
+        case 3: return ((srcL[i] || 0) + (srcR[i] || 0)) * 0.25;
+        case 4: return srcL[i] || 0;
+        default: return srcR[i] || 0;
+      }
+    }
+    const data = srcCh[Math.min(c, srcCh.length - 1)];
+    return data ? data[i] || 0 : 0;
+  };
 
   let offset = 44;
   for (let i = 0; i < frames; i += 1) {
     for (let c = 0; c < ch; c += 1) {
-      const raw = Math.max(-1, Math.min(1, planar[c][i] || 0));
+      const raw = Math.max(-1, Math.min(1, sampleAt(c, i)));
       if (depth === 16) {
         out.setInt16(offset, raw < 0 ? raw * 0x8000 : raw * 0x7fff, true);
       } else if (depth === 24) {

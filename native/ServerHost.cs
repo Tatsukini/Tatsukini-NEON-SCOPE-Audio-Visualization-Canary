@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Tatsukini
+﻿// Copyright (C) 2026 Tatsukini
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
@@ -780,7 +780,9 @@ internal sealed class ServerHost : IAsyncDisposable
 
         var jobDir = Path.Combine(_tempRoot, "audio-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(jobDir);
-        var inputPath = Path.Combine(jobDir, "input.wav");
+        var inputExt = Regex.Replace(context.Request.Headers["X-Audio-Ext"].FirstOrDefault() ?? "wav", "[^a-z0-9]", "").ToLowerInvariant();
+        if (inputExt.Length == 0) inputExt = "wav";
+        var inputPath = Path.Combine(jobDir, "input." + inputExt);
         var outputPath = Path.Combine(jobDir, "output." + extension);
         try
         {

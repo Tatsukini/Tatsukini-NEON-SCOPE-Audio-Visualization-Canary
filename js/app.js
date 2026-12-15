@@ -1,4 +1,4 @@
-﻿// Copyright (C) 2026 Tatsukini
+// Copyright (C) 2026 Tatsukini
 import {
   STAGE_W, STAGE_H, MODULE_DEFS, MODULE_ORDER, DEFAULT_SETTINGS,
   EXPORT_QUALITIES, LAYOUT_PRESETS, makeStudioLayout, makeScopeLayout, makeMinimalLayout,
@@ -12011,12 +12011,66 @@ class NeonScopeApp {
     const sampleRate = es.fakeHires ? Math.max(96000, es.sampleRate) : es.sampleRate;
     const channels = es.fakeDolby ? 6 : 2;
     const rateNote = sampleRate > 48000 ? ` · ${Math.round(sampleRate / 1000)} kHz 升采样模拟` : '';
+    const base = sanitizeFilename(this.audio.track?.name || 'neon-scope') + '-neon-scope';
+    // 优先交给本机 FFmpeg 做 96 kHz 重采样与 5.1 上混：
+    // 在页面里为 4 分钟音频生成 96k×6ch 的 Float32 数组会占约 1.8 GB，渲染进程会假死。
+    if (this._isNative || this.state.ffmpegAvailable) {
+      this._toast(`正在用本机 FFmpeg 生成 WAV${rateNote}…`, 'info', 4200);
+      try {
+        const blob = await this._convertAudioOnly('wav', {
+          sampleRate, channels, bitDepth: es.bitDepth, base,
+        });
+        downloadBlob(blob, `${base}.wav`);
+        this._toast(`音频导出完成 · ${base}.wav · ${humanBytes(blob.size)}`, 'success', 5200);
+        return;
+      } catch (err) {
+        this._toast(`FFmpeg 导出失败（${err.message}），回退页面生成…`, 'info', 4200);
+      }
+    }
     this._toast(`正在生成 WAV · ${es.bitDepth === '32f' ? '32 bit 浮点' : `${es.bitDepth} bit`}${es.fakeDolby ? ' · 5.1 上混模拟' : ''}${rateNote}`, 'info', 4200);
     const resampled = await resampleBuffer(buffer, sampleRate);
     const blob = encodeWav(resampled, { bitDepth: es.bitDepth, channels });
-    const name = `${sanitizeFilename(this.audio.track?.name || 'neon-scope')}-neon-scope.wav`;
+    const name = `${base}.wav`;
     downloadBlob(blob, name);
     this._toast(`音频导出完成 · ${name} · ${humanBytes(blob.size)}`, 'success', 5200);
+  }
+
+  /** 仅音频（WAV/FLAC）统一走本机 FFmpeg：原始音频直接交过去，重采样与上混都在服务端做 */
+  async _convertAudioOnly(container, { sampleRate, channels, bitDepth, base }) {
+    const asset = this.audioAsset;
+    let body;
+    let ext;
+    if (asset?.bytes?.byteLength > 1024) {
+      body = asset.bytes;
+      const fromName = String(asset.name || '').split('.').pop().toLowerCase().replace(/[^a-z0-9]/g, '');
+      const fromType = String(asset.type || '').split('/')[1]?.replace(/[^a-z0-9]/gi, '').toLowerCase() || '';
+      ext = fromName || fromType || 'bin';
+    } else {
+      body = encodeWav(this.audio.buffer, { bitDepth: '24', channels: 2 });
+      ext = 'wav';
+    }
+    const response = await fetch('/api/convert', {
+      method: 'POST',
+      headers: {
+        'Content-Type': asset?.type || 'audio/wav',
+        'X-Container': container,
+        'X-Audio-Codec': container,
+        'X-Sample-Rate': String(sampleRate),
+        'X-Audio-Channels': String(channels),
+        'X-Bit-Depth': bitDepth,
+        'X-Output-Name': base,
+        'X-Audio-Ext': ext,
+      },
+      body,
+    }).catch(() => {
+      throw new Error('本机 FFmpeg 服务不可用，可先导出 WAV');
+    });
+    if (!response.ok) {
+      let message = '';
+      try { message = (await response.json()).error || ''; } catch { /* non-json error body */ }
+      throw new Error(message || `HTTP ${response.status}`);
+    }
+    return response.blob();
   }
 
   /** 纯音频 FLAC 导出：生成 WAV 后交给本机 FFmpeg 编码，需要原生宿主。 */
@@ -12035,29 +12089,9 @@ class NeonScopeApp {
     const channels = es.fakeDolby ? 6 : 2;
     const base = sanitizeFilename(this.audio.track?.name || 'neon-scope') + '-neon-scope';
     this._toast('正在用本机 FFmpeg 编码 FLAC…', 'info', 4600);
-    const resampled = await resampleBuffer(buffer, sampleRate);
-    const wav = encodeWav(resampled, { bitDepth: es.bitDepth, channels });
-    const response = await fetch('/api/convert', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'audio/wav',
-        'X-Container': 'flac',
-        'X-Audio-Codec': 'flac',
-        'X-Sample-Rate': String(sampleRate),
-        'X-Audio-Channels': String(channels),
-        'X-Bit-Depth': es.bitDepth,
-        'X-Output-Name': base,
-      },
-      body: wav,
-    }).catch(() => {
-      throw new Error('本机 FFmpeg 服务不可用（浏览器直接打开时无法编码 FLAC），可先导出 WAV');
+    const blob = await this._convertAudioOnly('flac', {
+      sampleRate, channels, bitDepth: es.bitDepth, base,
     });
-    if (!response.ok) {
-      let message = '';
-      try { message = (await response.json()).error || ''; } catch { /* non-json error body */ }
-      throw new Error(message || `HTTP ${response.status}`);
-    }
-    const blob = await response.blob();
     downloadBlob(blob, `${base}.flac`);
     this._toast(`FLAC 导出完成 · ${base}.flac · ${humanBytes(blob.size)}`, 'success', 5200);
   }
