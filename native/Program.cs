@@ -11,6 +11,8 @@ internal static class Program
     private static void Main()
     {
         TryHideOwnConsole();
+        // 让 ffmpeg 等子进程随主进程退出，避免强制结束/崩溃后留下孤儿转码进程
+        ChildProcessGuard.EnableKillOnExit();
 
         // WinForms' visual-style activation and WebView2 both use %TEMP%.
         // Point them at our own writable data folder so the app also works on
