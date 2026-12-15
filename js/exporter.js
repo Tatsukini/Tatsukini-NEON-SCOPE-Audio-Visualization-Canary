@@ -226,16 +226,37 @@ export class VideoExporter {
     this._convertLogId = '';
   }
 
+
   _log(line) {
     const text = String(line ?? '');
     if (!text) return;
-    // 同步到原生日志窗口（失败静默：浏览器直开时没有该接口）
-    fetch('/api/log', { method: 'POST', body: text, headers: { 'X-Log-Level': 'info' } }).catch(() => {});
+    // 同步到原生日志窗口：250ms 批量合并，避免每条日志都发一次请求
+    queueRemoteLog(text);
     for (const part of text.split(/\r?\n/)) {
       if (part.trim()) this.clientLog.push(part);
     }
     if (this.clientLog.length > 160) this.clientLog.splice(0, this.clientLog.length - 160);
     this._emitLog();
+  }
+
+  /** 分片上传大体积录制流：避免单个 900MB+ POST 在回环上卡死 */
+  async _uploadChunks(blob, chunkSize = 8 * 1024 * 1024) {
+    const started = await fetch("/api/upload/start", { method: "POST" }).then((r) => r.json());
+    const id = started?.id;
+    if (!id) throw new Error("无法创建上传会话");
+    const total = Math.ceil(blob.size / chunkSize);
+    const t0 = performance.now();
+    for (let i = 0; i < total; i += 1) {
+      const part = blob.slice(i * chunkSize, Math.min(blob.size, (i + 1) * chunkSize));
+      const res = await fetch(`/api/upload/chunk?id=${encodeURIComponent(id)}`, { method: "POST", body: part });
+      if (!res.ok) throw new Error(`分片上传失败 HTTP ${res.status}`);
+      if (i % 4 === 0 || i === total - 1) {
+        const sentMb = Math.min(blob.size, (i + 1) * chunkSize) / 1048576;
+        this._log(`[ffmpeg] 上传录制流 ${sentMb.toFixed(0)} / ${(blob.size / 1048576).toFixed(0)} MB`);
+      }
+    }
+    this._log(`[ffmpeg] 录制流上传完成 · ${(blob.size / 1048576).toFixed(0)} MB · ${((performance.now() - t0) / 1000).toFixed(1)}s`);
+    return id;
   }
 
   _emitLog(done = false, error = null) {
@@ -792,6 +813,11 @@ export class VideoExporter {
           headers['X-Hdr'] = '1';
           headers['X-Container'] = 'mkv';
         }
+        // 大体积录制流分片上传，避免单个 900MB POST 在回环上卡死
+        if (!this._hdrMode && raw.size > 48 * 1024 * 1024) {
+          try { headers['X-Input-Id'] = await this._uploadChunks(raw); }
+          catch (err) { this._log(`[ffmpeg] 分片上传失败，回退单请求：${err.message}`); }
+        }
         const res = await fetch(this._hdrMode ? '/api/hdr-transcode' : '/api/convert', {
           method: 'POST',
           headers,
@@ -956,4 +982,17 @@ export async function checkFfmpeg() {
   } catch {
     return { ok: false, version: '', codecs: [], audioCodecs: [], encoders: [], hwVendors: [], freeBytes: -1 };
   }
+}
+
+// ── 导出日志远程镜像：250ms 批量合并，降低请求频率 ──────
+const remoteLogQueue = [];
+let remoteLogTimer = 0;
+function queueRemoteLog(text) {
+  remoteLogQueue.push(text);
+  if (remoteLogTimer) return;
+  remoteLogTimer = setTimeout(() => {
+    remoteLogTimer = 0;
+    const body = remoteLogQueue.splice(0).join('\n');
+    if (body) fetch('/api/log', { method: 'POST', body, headers: { 'X-Log-Level': 'info' } }).catch(() => {});
+  }, 250);
 }

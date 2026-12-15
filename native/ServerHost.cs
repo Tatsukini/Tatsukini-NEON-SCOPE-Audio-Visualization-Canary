@@ -32,6 +32,7 @@ internal sealed class ServerHost : IAsyncDisposable
     private readonly ConcurrentDictionary<string, ConvertLogJob> _convertJobs = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Process> _convertProcs = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (string Path, DateTime At)> _audioSources = new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, string> _uploads = new(StringComparer.OrdinalIgnoreCase);
     private static readonly HttpClient NetProxyClient = new(new HttpClientHandler
     {
         AllowAutoRedirect = false,
@@ -200,6 +201,37 @@ internal sealed class ServerHost : IAsyncDisposable
             tempFreeBytes = FreeSpaceBytes(_tempRoot),
         }));
 
+        // 分片上传：大体积录制流不再走单个 POST，避免回环上传卡死
+        app.MapPost("/api/upload/start", () =>
+        {
+            var id = Guid.NewGuid().ToString("N");
+            var dir = Path.Combine(_tempRoot, "up-" + id);
+            Directory.CreateDirectory(dir);
+            _uploads[id] = Path.Combine(dir, "input.webm");
+            return Results.Json(new { id });
+        });
+
+        app.MapPost("/api/upload/chunk", async (HttpContext context) =>
+        {
+            var id = (context.Request.Query["id"].FirstOrDefault() ?? "").Trim();
+            if (id.Length == 0 || !_uploads.TryGetValue(id, out var path))
+                return Results.Json(new { error = "上传会话不存在" }, statusCode: 404);
+            await using (var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.None))
+            {
+                await context.Request.Body.CopyToAsync(stream, context.RequestAborted);
+            }
+            return Results.Json(new { ok = true, size = new FileInfo(path).Length });
+        });
+
+        app.MapPost("/api/upload/abort", (string? id) =>
+        {
+            var key = (id ?? "").Trim();
+            if (key.Length > 0 && _uploads.TryRemove(key, out var path))
+            {
+                try { TryDeleteDirectory(Path.GetDirectoryName(path)!); } catch { }
+            }
+            return Results.Ok(new { ok = true });
+        });
         app.MapPost("/api/log-open", () =>
         {
             ExportLogForm.ShowWindow();
@@ -948,9 +980,19 @@ internal sealed class ServerHost : IAsyncDisposable
 
         try
         {
-            await using (var file = new FileStream(inputPath, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 1024, true))
+            var inputId = Regex.Replace(context.Request.Headers["X-Input-Id"].FirstOrDefault() ?? string.Empty,
+                "[^A-Za-z0-9]", string.Empty);
+            if (inputId.Length > 0 && _uploads.TryRemove(inputId, out var uploadedPath) && File.Exists(uploadedPath))
             {
-                await context.Request.Body.CopyToAsync(file, context.RequestAborted);
+                inputPath = uploadedPath;
+                logJob?.Push($"[ffmpeg] 使用分片上传的录制流 · {new FileInfo(inputPath).Length / (1024 * 1024)} MB");
+            }
+            else
+            {
+                await using (var file = new FileStream(inputPath, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 1024, true))
+                {
+                    await context.Request.Body.CopyToAsync(file, context.RequestAborted);
+                }
             }
 
             var inputInfo = new FileInfo(inputPath);

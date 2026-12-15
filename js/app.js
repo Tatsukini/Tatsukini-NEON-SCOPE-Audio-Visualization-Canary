@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Tatsukini
+﻿// Copyright (C) 2026 Tatsukini
 import {
   STAGE_W, STAGE_H, MODULE_DEFS, MODULE_ORDER, DEFAULT_SETTINGS,
   EXPORT_QUALITIES, LAYOUT_PRESETS, makeStudioLayout, makeScopeLayout, makeMinimalLayout,
@@ -2218,6 +2218,9 @@ class NeonScopeApp {
         d.progressHint.textContent = '正在取消导出…';
         d.cancelExportBtn.disabled = true;
       }
+    });
+    document.getElementById('exportLogWindowBtn')?.addEventListener('click', () => {
+      fetch('/api/log-open', { method: 'POST' }).catch(() => {});
     });
     $$('[data-close]').forEach((el) => {
       el.addEventListener('click', () => {
@@ -12195,8 +12198,7 @@ class NeonScopeApp {
   }
 
   async _startExport() {
-    // 导出日志窗口默认开启：每次导出前自动弹出
-    fetch('/api/log-open', { method: 'POST' }).catch(() => {});
+    // 导出日志窗口改为手动打开：导出过程不弹任何窗口
     if (this.state.exporting) return;
     if (!this.audio.hasAudio) { this._toast('没有可导出的音频', 'error'); return; }
     this._normalizeExportSettings();
@@ -12221,6 +12223,7 @@ class NeonScopeApp {
     this.dom.cancelExportBtn.disabled = false;
     this.audio.stop();
 
+    this._logMirrorCount = 0;
     const trackName = this.audio.track?.name || 'neon-scope';
     const filename = `${sanitizeFilename(trackName)}-neon-scope`;
     this._exporter = new VideoExporter({
@@ -12236,6 +12239,15 @@ class NeonScopeApp {
         this.dom.exportVeilTime.textContent = formatShortTime(p.time || 0);
       },
       onLog: ({ lines, done, error }) => {
+        // 把新增的（含 FFmpeg 输出）批量镜像到原生日志窗口
+        if (Array.isArray(lines) && lines.length) {
+          const from = this._logMirrorCount || 0;
+          if (lines.length > from) {
+            this._logMirrorCount = lines.length;
+            const fresh = lines.slice(from).join('\n');
+            fetch('/api/log', { method: 'POST', body: fresh, headers: { 'X-Log-Level': 'info' } }).catch(() => {});
+          }
+        }
         const pre = this.dom.exportLog;
         if (pre) {
           pre.textContent = lines?.length ? lines.join('\n') : '等待 FFmpeg 输出…';
