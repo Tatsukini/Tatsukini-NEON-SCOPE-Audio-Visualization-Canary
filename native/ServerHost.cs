@@ -423,7 +423,8 @@ internal sealed class ServerHost : IAsyncDisposable
                     $"hdr10=1:hdr10-opt=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display={masterDisplay}:max-cll={maxCll},{maxFall}",
                     "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
                 });
-                if (retime)
+                // 原始音频文件本身已是原速，只有录制流（随播放降速）才需要 atempo 补回
+                if (retime && hdrOriginalAudio == null)
                 {
                     args.AddRange(new[] { "-af", string.Create(System.Globalization.CultureInfo.InvariantCulture, $"atempo={1 / playbackRate:F4}") });
                 }
