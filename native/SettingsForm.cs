@@ -1,4 +1,4 @@
-﻿// Copyright (C) 2026 Tatsukini
+// Copyright (C) 2026 Tatsukini
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -158,6 +158,26 @@ internal sealed class SettingsForm : Form
                         action = kind == "cover" ? "cover-image" : "background-image",
                         dataUrl = picked.Value.DataUrl,
                         name = picked.Value.Name,
+                    }));
+                }
+                return;
+            }
+            if (action == "choose-archive")
+            {
+                using var dialog = new OpenFileDialog
+                {
+                    Title = "导入工程存档",
+                    Filter = "NEON//SCOPE 存档 (*.neon;*.zip)|*.neon;*.zip|JSON 存档 (*.json)|*.json|所有文件 (*.*)|*.*",
+                    CheckFileExists = true,
+                    Multiselect = false,
+                };
+                if (dialog.ShowDialog(this) == DialogResult.OK)
+                {
+                    PostJson(JsonSerializer.Serialize(new
+                    {
+                        action = "archive-import-path",
+                        path = dialog.FileName,
+                        name = Path.GetFileName(dialog.FileName),
                     }));
                 }
                 return;

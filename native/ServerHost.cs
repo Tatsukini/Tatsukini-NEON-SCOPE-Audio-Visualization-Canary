@@ -1,4 +1,4 @@
-﻿// Copyright (C) 2026 Tatsukini
+// Copyright (C) 2026 Tatsukini
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
@@ -231,6 +231,19 @@ internal sealed class ServerHost : IAsyncDisposable
                 try { TryDeleteDirectory(Path.GetDirectoryName(path)!); } catch { }
             }
             return Results.Ok(new { ok = true });
+        });
+        // 本地存档读取：宿主体弹出的文件选择框把路径交给页面，由这里回传字节
+        app.MapGet("/api/local-file", (HttpContext context, string? path) =>
+        {
+            var file = (path ?? string.Empty).Trim();
+            if (file.Length == 0 || !File.Exists(file)) return Results.NotFound();
+            var ext = Path.GetExtension(file).ToLowerInvariant();
+            if (ext is not (".neon" or ".zip" or ".json"))
+                return Results.BadRequest(new { error = "仅支持 .neon / .zip / .json" });
+            var info = new FileInfo(file);
+            if (info.Length > 1024L * 1024 * 1024)
+                return Results.BadRequest(new { error = "文件过大" });
+            return Results.File(file, "application/octet-stream");
         });
         app.MapPost("/api/log-open", () =>
         {

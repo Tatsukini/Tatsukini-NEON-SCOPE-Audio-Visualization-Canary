@@ -1,4 +1,4 @@
-﻿// Copyright (C) 2026 Tatsukini
+// Copyright (C) 2026 Tatsukini
 import {
   STAGE_W, STAGE_H, MODULE_DEFS, MODULE_ORDER, DEFAULT_SETTINGS,
   EXPORT_QUALITIES, LAYOUT_PRESETS, makeStudioLayout, makeScopeLayout, makeMinimalLayout,
@@ -629,6 +629,12 @@ class NeonScopeApp {
       if (data?.action === 'apply-settings' || data?.action === 'settings-updated') this._applyExternalSettings(data);
       else if (data?.action === 'background-image' && data.dataUrl) this._applyIncomingBackgroundImage(data.dataUrl, data.name);
     else if (data?.action === 'cover-image' && data.dataUrl) this._applyIncomingCoverImage(data.dataUrl, data.name);
+    else if (data?.action === 'archive-import-path' && data.path) {
+      fetch('/api/local-file?path=' + encodeURIComponent(data.path)).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error('读取存档失败 HTTP ' + r.status))).then((bytes) => {
+        const file = new File([bytes], data.name || 'archive.neon');
+        this._importArchive(file);
+      }).catch((err) => this._toast('存档导入失败：' + err.message, 'error', 4800));
+    }
       else if (data?.action === 'folder-chosen' && data.path) {
         const key = this._pathName(data.kind);
         this.state.settings[key] = data.path;
@@ -2278,7 +2284,7 @@ class NeonScopeApp {
     if (!this.dom.archiveSaveBtn) return;
     this.dom.archiveSaveBtn.addEventListener('click', () => this._saveArchive());
     this.dom.archiveExportBtn.addEventListener('click', () => this._saveArchive({ as: true }));
-    this.dom.archiveImportBtn.addEventListener('click', () => this.dom.archiveFile.click());
+    this.dom.archiveImportBtn.addEventListener('click', () => this._pickArchive());
     this.dom.archiveFile.addEventListener('change', () => {
       const file = this.dom.archiveFile.files?.[0];
       this.dom.archiveFile.value = '';
@@ -2589,7 +2595,7 @@ class NeonScopeApp {
   _runAppCommand(command) {
     switch (command) {
       case 'new-archive': this._newArchiveFlow(); break;
-      case 'open-archive': this.dom.archiveFile?.click(); break;
+      case 'open-archive': this._pickArchive(); break;
       case 'save-archive': this._saveArchive(); break;
       case 'import-audio': this.dom.audioFile?.click(); break;
       case 'import-midi': this.dom.midiFile?.click(); break;
@@ -4227,6 +4233,13 @@ class NeonScopeApp {
     }
   }
 
+  /** 选存档：原生宿主走系统对话框（隐藏的 file input 在 WebView2 设置窗口里点不出） */
+  _pickArchive() {
+    if (this._isNative && window.chrome?.webview) {
+      try { window.chrome.webview.postMessage({ action: 'choose-archive' }); return; } catch { /* 回退 */ }
+    }
+    this.dom.archiveFile?.click();
+  }
   async _importArchive(file) {
     try {
       const buffer = await file.arrayBuffer();

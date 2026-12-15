@@ -394,6 +394,9 @@ internal sealed class MainForm : Form
                 case "choose-image":
                     ChooseImage(doc.RootElement);
                     break;
+                case "choose-archive":
+                    ChooseArchive();
+                    break;
                 case "open-folder":
                     OpenFolder(doc.RootElement);
                     break;
@@ -613,6 +616,31 @@ internal sealed class MainForm : Form
         catch (Exception ex)
         {
             AppPaths.Log("Main image pick failed: " + ex.Message);
+        }
+    }
+    private void ChooseArchive()
+    {
+        try
+        {
+            using var dialog = new OpenFileDialog
+            {
+                Title = "导入工程存档",
+                Filter = "NEON//SCOPE 存档 (*.neon;*.zip)|*.neon;*.zip|JSON 存档 (*.json)|*.json|所有文件 (*.*)|*.*",
+                CheckFileExists = true,
+                Multiselect = false,
+            };
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            var json = JsonSerializer.Serialize(new
+            {
+                action = "archive-import-path",
+                path = dialog.FileName,
+                name = Path.GetFileName(dialog.FileName),
+            });
+            PostToMain(json);
+        }
+        catch (Exception ex)
+        {
+            AppPaths.Log("Archive pick failed: " + ex.Message);
         }
     }
     private void ChooseFolder(JsonElement root)
