@@ -463,6 +463,8 @@ export class VideoExporter {
     // 速度就是普通录制的速度；PQ 与 BT.2020 由 FFmpeg 的 zscale 负责。
     this._hdrMode = hdr === true;
     if (this._hdrMode) format = 'mkv';
+    // Hi-Res 无损：B 站要求无损音频编码，强制 MKV 容器承载 FLAC
+    if (!this._hdrMode && Number(sampleRate) >= 88200) { format = 'mkv'; this._hiresMode = true; }
     if (typeof MediaRecorder === 'undefined') throw new Error('当前浏览器不支持 MediaRecorder 视频录制');
     if (document.hidden) throw new Error('窗口处于后台，画布不会输出帧。请保持 NEON//SCOPE 在前台后重试。');
     this.active = true;
@@ -778,6 +780,7 @@ export class VideoExporter {
       };
       if (crfValue !== null && Number.isFinite(crfValue)) headers['X-Video-CRF'] = String(crfValue);
       if (slowed) headers['X-Playback-Rate'] = rate.toFixed(4);
+    if (Number(sampleRate) >= 88200) headers['X-Audio-Lossless'] = '1';
       const encoderLabel = encoderPref === 'auto' ? '自动（优先硬件）' : encoderPref.toUpperCase();
       this._log(`[ffmpeg] 提交转码任务 · ${codec.toUpperCase()} / ${container.toUpperCase()} · 编码器 ${encoderLabel} · CRF ${crfValue ?? 'auto'} · ${slowed ? `恢复 ${rate.toFixed(2)}× 速度` : `输出 ${fps} FPS`}`);
       const controller = new AbortController();
