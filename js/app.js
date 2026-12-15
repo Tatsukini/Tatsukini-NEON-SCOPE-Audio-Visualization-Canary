@@ -4088,6 +4088,24 @@ class NeonScopeApp {
     this._toast(`已导出动画脚本 · ${this.state.animationCues.length} 个动作`, 'success');
   }
 
+  /** 存档里不保存的主题 / 界面字段（只属于本机软件，不属于工程） */
+  _archiveSettingsForSave() {
+    const keys = ['uiTheme', 'uiMode', 'uiFont', 'uiScale', 'language', 'themeBg', 'themeWindow', 'themeText', 'themeChart', 'themeChartFollow', 'accent', 'accentAlpha', 'sfx', 'sfxVolume', 'savePath', 'exportPath'];
+    const settings = { ...(this.state.settings || {}) };
+    for (const key of keys) delete settings[key];
+    return settings;
+  }
+
+  /** 导入旧存档时，主题相关字段用当前软件的设置覆盖（不随存档改变） */
+  _archiveSettingsForImport(incoming) {
+    const keys = ['uiTheme', 'uiMode', 'uiFont', 'uiScale', 'language', 'themeBg', 'themeWindow', 'themeText', 'themeChart', 'themeChartFollow', 'accent', 'accentAlpha', 'sfx', 'sfxVolume', 'savePath', 'exportPath'];
+    const merged = { ...(incoming || {}) };
+    for (const key of keys) {
+      if (key in this.state.settings) merged[key] = this.state.settings[key];
+    }
+    return merged;
+  }
+
   _buildArchive() {
     return {
       format: 'neon-scope-project',
@@ -4098,7 +4116,7 @@ class NeonScopeApp {
       backgroundImage: safeRead(BG_IMAGE_KEY) || '',
       project: {
         version: 1,
-        settings: this.state.settings,
+        settings: this._archiveSettingsForSave(),
         modules: this.state.modules,
         preset: this.state.preset,
         keybinds: this.keybinds,
@@ -6557,6 +6575,7 @@ class NeonScopeApp {
     const projectBytes = files.get('project.json');
     if (!projectBytes) throw new Error('.NEON 中缺少 project.json');
     const archive = JSON.parse(decoder.decode(projectBytes));
+    if (archive.project && archive.project.settings) archive.project.settings = this._archiveSettingsForImport(archive.project.settings);
     if (!archive.project || typeof archive.project !== 'object') throw new Error('不是有效的 NEON//SCOPE 存档');
     if (confirm) {
       const confirmed = await this._showConfirm(`导入 ${fileName} 会覆盖当前工程，继续吗？`, {
@@ -6630,6 +6649,7 @@ class NeonScopeApp {
 
   _applyArchive(archive) {
     const project = archive.project || archive;
+    if (project.settings) project.settings = this._archiveSettingsForImport(project.settings);
     this._skipUnloadSave = true;
     this._flagForceRestore();
     safeStore(STORAGE_KEY, JSON.stringify(project));
