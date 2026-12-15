@@ -409,6 +409,8 @@ internal sealed class ServerHost : IAsyncDisposable
                     hdrOriginalAudio = hdrAudioEntry.Path;
                 }
                 var hdrLossless = (context.Request.Headers["X-Audio-Lossless"].FirstOrDefault() ?? "") == "1";
+                if (!hdrLossless && audioChannels == 6 && audioEncoder == "aac" && _encoders.Contains("eac3")) { audioEncoder = "eac3"; audioCodec = "eac3"; }
+                var hdrAudioBitrate = audioEncoder == "eac3" ? Math.Max(audioBitrate, 448) : audioBitrate;
                 var args = new List<string> { "-y", "-i", input };
                 if (hdrOriginalAudio != null) args.AddRange(new[] { "-i", hdrOriginalAudio });
                 args.AddRange(new[]
@@ -429,12 +431,15 @@ internal sealed class ServerHost : IAsyncDisposable
                 {
                     args.AddRange(new[] { "-af", string.Create(System.Globalization.CultureInfo.InvariantCulture, $"atempo={1 / playbackRate:F4}") });
                 }
-                args.AddRange(new[]
+                if (hdrLossless)
                 {
-                    "-c:a", hdrLossless ? "flac" : audioEncoder,
-                    "-threads", "0", "-ar", audioCodec == "opus" ? "48000" : sampleRate.ToString(),
-                });
-                if (hdrLossless) args.AddRange(new[] { "-sample_fmt", "s32" });
+                    args.AddRange(new[] { "-c:a", "flac", "-sample_fmt", "s32" });
+                }
+                else
+                {
+                    args.AddRange(new[] { "-c:a", audioEncoder, "-b:a", $"{hdrAudioBitrate}k" });
+                }
+                args.AddRange(new[] { "-threads", "0", "-ar", (audioCodec == "opus" || audioCodec == "eac3") ? "48000" : sampleRate.ToString() });
                 if (audioChannels == 6) args.AddRange(new[] { "-ac", "6", "-channel_layout", "5.1" });
                 args.AddRange(new[] { "-shortest", output });
                 var hdrRun = await RunFfmpegAsync(args.ToArray(), jobDir); var code = hdrRun.Code; var errText = hdrRun.ErrorText;
@@ -1013,6 +1018,13 @@ internal sealed class ServerHost : IAsyncDisposable
 
         var jobDir = Path.Combine(_tempRoot, "job-" + Guid.NewGuid().ToString("N"));
             var losslessAudio = (context.Request.Headers["X-Audio-Lossless"].FirstOrDefault() ?? "") == "1";
+            var effectiveAudioBitrate = audioBitrate;
+            if (!losslessAudio && audioChannels == 6 && audioEncoder == "aac" && container != "webm" && _encoders.Contains("eac3"))
+            {
+                audioEncoder = "eac3";
+                audioCodec = "eac3";
+                effectiveAudioBitrate = Math.Max(audioBitrate, 448);
+            }
         Directory.CreateDirectory(jobDir);
         var inputPath = Path.Combine(jobDir, "input.webm");
         var outputPath = Path.Combine(jobDir, "output." + container);
@@ -1095,9 +1107,9 @@ internal sealed class ServerHost : IAsyncDisposable
                 }
                 if (container == "mp4" || container == "mov") list.AddRange(new[] { "-movflags", "+faststart" });
             if (losslessAudio) list.AddRange(new[] { "-c:a", "flac", "-sample_fmt", "s32" });
-            else list.AddRange(new[] { "-c:a", audioEncoder, "-b:a", $"{audioBitrate}k" });
+            else list.AddRange(new[] { "-c:a", audioEncoder, "-b:a", $"{effectiveAudioBitrate}k" });
                 // 音频转码/重采样尽量吃满多核（-threads 0 交给 ffmpeg 自动分配）
-                    list.AddRange(new[] { "-threads", "0", "-ar", audioCodec == "opus" ? "48000" : sampleRate.ToString() });
+            list.AddRange(new[] { "-threads", "0", "-ar", (audioCodec == "opus" || audioCodec == "eac3") ? "48000" : sampleRate.ToString() });
                 // 伪杜比：矩阵上混到 6 声道（模拟，不是真正的 Dolby 编码）。
                 if (audioChannels == 6) list.AddRange(new[] { "-ac", "6", "-channel_layout", "5.1" });
                 list.AddRange(new[] { "-shortest", outputPath });
