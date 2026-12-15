@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Tatsukini
+﻿// Copyright (C) 2026 Tatsukini
 import {
   STAGE_W, STAGE_H, MODULE_DEFS, MODULE_ORDER, DEFAULT_SETTINGS,
   EXPORT_QUALITIES, LAYOUT_PRESETS, makeStudioLayout, makeScopeLayout, makeMinimalLayout,
@@ -628,6 +628,7 @@ class NeonScopeApp {
       if (this._resolveNativeRequest(data)) return;
       if (data?.action === 'apply-settings' || data?.action === 'settings-updated') this._applyExternalSettings(data);
       else if (data?.action === 'background-image' && data.dataUrl) this._applyIncomingBackgroundImage(data.dataUrl, data.name);
+    else if (data?.action === 'cover-image' && data.dataUrl) this._applyIncomingCoverImage(data.dataUrl, data.name);
       else if (data?.action === 'folder-chosen' && data.path) {
         const key = this._pathName(data.kind);
         this.state.settings[key] = data.path;
@@ -6647,7 +6648,7 @@ class NeonScopeApp {
       this.state.info.show = this.dom.infoOverlay.checked;
       this._persist();
     });
-    this.dom.infoCoverBtn.addEventListener('click', () => this.dom.infoCoverFile.click());
+    this.dom.infoCoverBtn.addEventListener('click', () => this._pickInfoCover());
     this.dom.infoCoverFile.addEventListener('change', () => {
       const file = this.dom.infoCoverFile.files?.[0];
       this.dom.infoCoverFile.value = '';
@@ -7202,6 +7203,20 @@ class NeonScopeApp {
     this._persist();
   }
 
+  /** 选封面：原生宿主走系统对话框（隐藏的 file input 在 WebView2 里点不出） */
+  _pickInfoCover() {
+    if (this._isNative && window.chrome?.webview) {
+      try { window.chrome.webview.postMessage({ action: 'choose-image', kind: 'cover' }); return; } catch { /* 回退 */ }
+    }
+    this.dom.infoCoverFile?.click();
+  }
+
+  _applyIncomingCoverImage(dataUrl, name = 'cover.jpg') {
+    fetch(dataUrl).then((r) => r.blob()).then((blob) => {
+      const file = new File([blob], name || 'cover.jpg', { type: blob.type || 'image/jpeg' });
+      this._loadInfoCover(file);
+    }).catch(() => {});
+  }
   _loadInfoCover(file) {
     if (!file || !file.type.startsWith('image/')) return;
     const url = URL.createObjectURL(file);

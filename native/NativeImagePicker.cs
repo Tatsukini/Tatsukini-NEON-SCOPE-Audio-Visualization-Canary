@@ -13,13 +13,13 @@ internal static class NativeImagePicker
 {
     public const long MaxBytes = 40L * 1024 * 1024;
 
-    public static (string DataUrl, string Name)? Pick(IWin32Window owner)
+    public static (string DataUrl, string Name)? Pick(IWin32Window owner, string title = "选择背景图片")
     {
         try
         {
             using var dialog = new OpenFileDialog
             {
-                Title = "选择背景图片",
+                Title = title,
                 Filter = "图片文件 (*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif)|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif|所有文件 (*.*)|*.*",
                 CheckFileExists = true,
                 Multiselect = false,

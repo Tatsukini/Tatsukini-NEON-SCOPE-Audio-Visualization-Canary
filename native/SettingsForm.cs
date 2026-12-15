@@ -147,19 +147,22 @@ internal sealed class SettingsForm : Form
                 return;
             }
             if (action == "choose-image")
-        {
-            var picked = NativeImagePicker.Pick(this);
-            if (picked is not null)
             {
-                PostJson(JsonSerializer.Serialize(new
+                var kind = doc.RootElement.TryGetProperty("kind", out var kindElement) ? kindElement.GetString() : "background";
+                var title = kind == "cover" ? "选择封面图片" : "选择背景图片";
+                var picked = NativeImagePicker.Pick(this, title);
+                if (picked is not null)
                 {
-                    action = "background-image",
-                    dataUrl = picked.Value.DataUrl,
-                    name = picked.Value.Name,
-                }));
+                    PostJson(JsonSerializer.Serialize(new
+                    {
+                        action = kind == "cover" ? "cover-image" : "background-image",
+                        dataUrl = picked.Value.DataUrl,
+                        name = picked.Value.Name,
+                    }));
+                }
+                return;
             }
-            return;
-        }        if (action == "choose-folder")
+            if (action == "choose-folder")
             {
                 var kind = doc.RootElement.TryGetProperty("kind", out var kindElement) ? kindElement.GetString() : "save";
                 using var dialog = new FolderBrowserDialog
@@ -195,7 +198,7 @@ internal sealed class SettingsForm : Form
                 OpenFolder(doc.RootElement);
                 return;
             }
-            if (action == "settings-updated" || action == "background-image" ||
+            if (action == "settings-updated" || action == "background-image" || action == "cover-image" ||
                 action == "save-archive" || action == "archive-import" ||
                 action == "save-archive-request" || action == "archive-restore-request" ||
                 action == "plugins-changed" || action == "plugin-update-prompt" ||

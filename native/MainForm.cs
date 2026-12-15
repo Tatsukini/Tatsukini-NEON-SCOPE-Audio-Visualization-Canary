@@ -1,4 +1,4 @@
-﻿// Copyright (C) 2026 Tatsukini
+// Copyright (C) 2026 Tatsukini
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -389,10 +389,10 @@ internal sealed class MainForm : Form
                         OpenExternal(urlElement.GetString());
                     break;
                 case "choose-folder":
-                case "choose-image":
-                    ChooseImage();
-                    break;
                     ChooseFolder(doc.RootElement);
+                    break;
+                case "choose-image":
+                    ChooseImage(doc.RootElement);
                     break;
                 case "open-folder":
                     OpenFolder(doc.RootElement);
@@ -594,15 +594,17 @@ internal sealed class MainForm : Form
         SavePathSettings();
     }
 
-    private void ChooseImage()
+    private void ChooseImage(JsonElement root)
     {
         try
         {
-            var picked = NativeImagePicker.Pick(this);
+            var kind = root.TryGetProperty("kind", out var kindElement) ? kindElement.GetString() : "background";
+            var title = kind == "cover" ? "选择封面图片" : "选择背景图片";
+            var picked = NativeImagePicker.Pick(this, title);
             if (picked is null) return;
             var json = JsonSerializer.Serialize(new
             {
-                action = "background-image",
+                action = kind == "cover" ? "cover-image" : "background-image",
                 dataUrl = picked.Value.DataUrl,
                 name = picked.Value.Name,
             });
