@@ -373,17 +373,67 @@ internal sealed class ServerHost : IAsyncDisposable
                 var maxCll = ClampInt(context.Request.Headers["X-HDR-Max-Cll"].FirstOrDefault(), 1000, 100, 4000);
                 var maxFall = ClampInt(context.Request.Headers["X-HDR-Max-Fall"].FirstOrDefault(), 400, 50, 4000);
                 var masterDisplay = $"G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L({present},1)";
-                var args = new List<string>
+                var fps = ClampInt(context.Request.Headers["X-Fps"].FirstOrDefault(), 60, 1, 240);
+                // 音频参数：HDR 曾经写死 -c:a copy，导致伪 Hi-Res / 伪杜比在 HDR 下完全失效
+                var allowedRates = new[] { 44100, 48000, 88200, 96000, 192000 };
+                var sampleRate = int.TryParse(context.Request.Headers["X-Sample-Rate"].FirstOrDefault(), out var requestedRate)
+                    && Array.IndexOf(allowedRates, requestedRate) >= 0
+                    ? requestedRate
+                    : 48000;
+                var audioChannels = context.Request.Headers["X-Audio-Channels"].FirstOrDefault() == "6" ? 6 : 2;
+                var audioCodec = OneOf(context.Request.Headers["X-Audio-Codec"].FirstOrDefault(),
+                    new[] { "aac", "opus" }, "aac");
+                var audioBitrate = 192;
+                if (int.TryParse(context.Request.Headers["X-Audio-Bitrate"].FirstOrDefault(), out var parsedAudioBitrate))
                 {
-                    "-y", "-i", input,
-                    "-vf", "zscale=pin=bt709:tin=bt709:min=bt709:rin=tv:p=bt2020:t=smpte2084:m=bt2020nc:r=tv:npl=1000,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv",
+                    audioBitrate = Math.Clamp(parsedAudioBitrate, 64, 512);
+                }
+                var audioEncoder = audioCodec == "opus"
+                    ? (_encoders.Count == 0 || _encoders.Contains("libopus") ? "libopus"
+                    : _encoders.Contains("opus") ? "opus" : "aac")
+                    : "aac";
+                // 降速录制：与 /api/convert 一致，用 setpts + atempo 恢复到原始速度
+                var playbackRate = 1.0;
+                if (double.TryParse(context.Request.Headers["X-Playback-Rate"].FirstOrDefault(),
+                    System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsedRate))
+                {
+                    playbackRate = Math.Clamp(parsedRate, 0.05, 1.0);
+                }
+                var retime = playbackRate < 0.995;
+                var hdrLogId = Regex.Replace(context.Request.Headers["X-Log-Id"].FirstOrDefault() ?? string.Empty, "[^A-Za-z0-9._-]", string.Empty);
+                string? hdrOriginalAudio = null;
+                if ((context.Request.Headers["X-Audio-Original"].FirstOrDefault() ?? string.Empty) == "1"
+                    && hdrLogId.Length > 0 && _audioSources.TryRemove(hdrLogId, out var hdrAudioEntry)
+                    && File.Exists(hdrAudioEntry.Path))
+                {
+                    hdrOriginalAudio = hdrAudioEntry.Path;
+                }
+                var args = new List<string> { "-y", "-i", input };
+                if (hdrOriginalAudio != null) args.AddRange(new[] { "-i", hdrOriginalAudio });
+                args.AddRange(new[]
+                {
+                    "-map", "0:v:0", "-map", hdrOriginalAudio != null ? "1:a:0" : "0:a:0?",
+                    "-vf", $"{(retime ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"setpts={playbackRate:F4}*PTS,") : "")}zscale=pin=bt709:tin=bt709:min=bt709:rin=tv:p=bt2020:t=smpte2084:m=bt2020nc:r=tv:npl=1000,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv",
+                });
+                if (retime) args.AddRange(new[] { "-r", fps.ToString() });
+                args.AddRange(new[]
+                {
                     "-c:v", "libx265", "-preset", "medium", "-crf", crf.ToString(),
                     "-x265-params",
                     $"hdr10=1:hdr10-opt=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display={masterDisplay}:max-cll={maxCll},{maxFall}",
                     "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
-                    "-c:a", "copy",
-                    output,
-                };
+                });
+                if (retime)
+                {
+                    args.AddRange(new[] { "-af", string.Create(System.Globalization.CultureInfo.InvariantCulture, $"atempo={1 / playbackRate:F4}") });
+                }
+                args.AddRange(new[]
+                {
+                    "-c:a", audioEncoder, "-b:a", $"{audioBitrate}k",
+                    "-threads", "0", "-ar", audioCodec == "opus" ? "48000" : sampleRate.ToString(),
+                });
+                if (audioChannels == 6) args.AddRange(new[] { "-ac", "6", "-channel_layout", "5.1" });
+                args.AddRange(new[] { "-shortest", output });
                 var hdrRun = await RunFfmpegAsync(args.ToArray(), jobDir); var code = hdrRun.Code; var errText = hdrRun.ErrorText;
                 if (code != 0 || !File.Exists(output))
                 {
