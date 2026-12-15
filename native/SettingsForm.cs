@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Tatsukini
+﻿// Copyright (C) 2026 Tatsukini
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -146,7 +146,20 @@ internal sealed class SettingsForm : Form
                 Close();
                 return;
             }
-            if (action == "choose-folder")
+            if (action == "choose-image")
+        {
+            var picked = NativeImagePicker.Pick(this);
+            if (picked is not null)
+            {
+                PostJson(JsonSerializer.Serialize(new
+                {
+                    action = "background-image",
+                    dataUrl = picked.Value.DataUrl,
+                    name = picked.Value.Name,
+                }));
+            }
+            return;
+        }        if (action == "choose-folder")
             {
                 var kind = doc.RootElement.TryGetProperty("kind", out var kindElement) ? kindElement.GetString() : "save";
                 using var dialog = new FolderBrowserDialog

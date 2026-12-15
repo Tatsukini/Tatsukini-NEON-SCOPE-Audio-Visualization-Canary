@@ -389,6 +389,9 @@ internal sealed class MainForm : Form
                         OpenExternal(urlElement.GetString());
                     break;
                 case "choose-folder":
+                case "choose-image":
+                    ChooseImage();
+                    break;
                     ChooseFolder(doc.RootElement);
                     break;
                 case "open-folder":
@@ -591,6 +594,25 @@ internal sealed class MainForm : Form
         SavePathSettings();
     }
 
+    private void ChooseImage()
+    {
+        try
+        {
+            var picked = NativeImagePicker.Pick(this);
+            if (picked is null) return;
+            var json = JsonSerializer.Serialize(new
+            {
+                action = "background-image",
+                dataUrl = picked.Value.DataUrl,
+                name = picked.Value.Name,
+            });
+            PostToMain(json);
+        }
+        catch (Exception ex)
+        {
+            AppPaths.Log("Main image pick failed: " + ex.Message);
+        }
+    }
     private void ChooseFolder(JsonElement root)
     {
         var kind = root.TryGetProperty("kind", out var kindElement) ? kindElement.GetString() : "save";

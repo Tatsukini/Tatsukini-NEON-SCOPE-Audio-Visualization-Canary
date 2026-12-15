@@ -706,8 +706,20 @@ class NeonScopeApp {
       this._storeBackgroundImage(img);
       this._storeBackgroundThumbnail(img);
       this._persist();
+      // 设置窗口里收到图片后，同步给主窗口
+      if (this._standaloneSettings && this._isNative) {
+        try { window.chrome.webview.postMessage({ action: 'background-image', dataUrl, name }); } catch { /* noop */ }
+      }
     };
     img.src = dataUrl;
+  }
+
+  /** 选背景图：原生宿主走系统对话框（隐藏的 file input 在 WebView2 设置窗口里可能不弹） */
+  _pickBackgroundImage() {
+    if (this._isNative && window.chrome?.webview) {
+      try { window.chrome.webview.postMessage({ action: 'choose-image' }); return; } catch { /* 回退 */ }
+    }
+    this.dom.bgFile?.click();
   }
 
   _storeBackgroundImage(img) {
@@ -1581,12 +1593,12 @@ class NeonScopeApp {
       if (!btn) return;
       const mode = btn.dataset.mode;
       if (mode === 'image' && !this.bgImage) {
-        d.bgFile.click();
+      this._pickBackgroundImage();
         return;
       }
       this._setBgMode(mode);
     });
-    d.bgUploadBtn.addEventListener('click', () => d.bgFile.click());
+    d.bgUploadBtn.addEventListener('click', () => this._pickBackgroundImage());
     d.removeBgBtn.addEventListener('click', () => this._removeBackground());
     d.bgDim.addEventListener('input', () => {
       this.state.settings.bgDim = Number(d.bgDim.value);
