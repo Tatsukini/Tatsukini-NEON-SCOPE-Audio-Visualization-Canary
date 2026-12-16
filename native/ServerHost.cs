@@ -238,7 +238,7 @@ internal sealed class ServerHost : IAsyncDisposable
             var file = (path ?? string.Empty).Trim();
             if (file.Length == 0 || !File.Exists(file)) return Results.NotFound();
             var ext = Path.GetExtension(file).ToLowerInvariant();
-            if (ext is not (".neon" or ".zip" or ".json"))
+            if (!LocalFileGrants.IsGranted(file) && ext is not (".neon" or ".zip" or ".json"))
                 return Results.BadRequest(new { error = "仅支持 .neon / .zip / .json" });
             var info = new FileInfo(file);
             if (info.Length > 1024L * 1024 * 1024)

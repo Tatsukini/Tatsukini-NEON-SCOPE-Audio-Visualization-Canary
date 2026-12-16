@@ -1,5 +1,6 @@
 // Copyright (C) 2026 Tatsukini
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -173,6 +174,7 @@ internal sealed class SettingsForm : Form
                 };
                 if (dialog.ShowDialog(this) == DialogResult.OK)
                 {
+                    LocalFileGrants.Grant(dialog.FileName);
                     PostJson(JsonSerializer.Serialize(new
                     {
                         action = "archive-import-path",
@@ -180,6 +182,25 @@ internal sealed class SettingsForm : Form
                         name = Path.GetFileName(dialog.FileName),
                     }));
                 }
+                return;
+            }
+            if (action == "choose-file")
+            {
+                var requestId = doc.RootElement.TryGetProperty("requestId", out var requestElement) ? requestElement.GetString() : "";
+                var kind = doc.RootElement.TryGetProperty("kind", out var kindElement) ? kindElement.GetString() : "";
+                var items = NativeFilePicker.Pick(doc.RootElement, this);
+                var payload = new List<object>();
+                foreach (var item in items)
+                {
+                    payload.Add(new { path = item.Path, name = item.Name, relativePath = item.RelativePath });
+                }
+                PostJson(JsonSerializer.Serialize(new
+                {
+                    action = "local-files-picked",
+                    requestId,
+                    kind,
+                    items = payload,
+                }));
                 return;
             }
             if (action == "choose-folder")

@@ -398,6 +398,9 @@ internal sealed class MainForm : Form
                 case "choose-archive":
                     ChooseArchive();
                     break;
+                case "choose-file":
+                    ChooseFiles(doc.RootElement);
+                    break;
                 case "open-folder":
                     OpenFolder(doc.RootElement);
                     break;
@@ -619,6 +622,31 @@ internal sealed class MainForm : Form
             AppPaths.Log("Main image pick failed: " + ex.Message);
         }
     }
+    private void ChooseFiles(JsonElement root)
+    {
+        try
+        {
+            var requestId = root.TryGetProperty("requestId", out var requestElement) ? requestElement.GetString() : "";
+            var kind = root.TryGetProperty("kind", out var kindElement) ? kindElement.GetString() : "";
+            var items = NativeFilePicker.Pick(root, this);
+            var payload = new List<object>();
+            foreach (var item in items)
+            {
+                payload.Add(new { path = item.Path, name = item.Name, relativePath = item.RelativePath });
+            }
+            PostToMain(JsonSerializer.Serialize(new
+            {
+                action = "local-files-picked",
+                requestId,
+                kind,
+                items = payload,
+            }));
+        }
+        catch (Exception ex)
+        {
+            AppPaths.Log("File pick failed: " + ex.Message);
+        }
+    }
     private void ChooseArchive()
     {
         try
@@ -631,6 +659,7 @@ internal sealed class MainForm : Form
                 Multiselect = false,
             };
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            LocalFileGrants.Grant(dialog.FileName);
             var json = JsonSerializer.Serialize(new
             {
                 action = "archive-import-path",

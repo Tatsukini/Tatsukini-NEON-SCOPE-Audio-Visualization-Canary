@@ -629,6 +629,10 @@ class NeonScopeApp {
       if (data?.action === 'apply-settings' || data?.action === 'settings-updated') this._applyExternalSettings(data);
       else if (data?.action === 'background-image' && data.dataUrl) this._applyIncomingBackgroundImage(data.dataUrl, data.name);
     else if (data?.action === 'cover-image' && data.dataUrl) this._applyIncomingCoverImage(data.dataUrl, data.name);
+    else if (data?.action === 'local-files-picked') {
+      const pending = this._pendingHostPick?.get(data.requestId);
+      if (pending) { this._pendingHostPick.delete(data.requestId); pending(Array.isArray(data.items) ? data.items : []); }
+    }
     else if (data?.action === 'archive-import-path' && data.path) {
       fetch('/api/local-file?path=' + encodeURIComponent(data.path)).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error('读取存档失败 HTTP ' + r.status))).then((bytes) => {
         const file = new File([bytes], data.name || 'archive.neon');
@@ -1531,9 +1535,9 @@ class NeonScopeApp {
     d.theaterBtn.addEventListener('click', () => this._toggleFocus());
     d.theaterBtn.textContent = 'FOCUS';
 
-    d.importAudioBtn.addEventListener('click', () => d.audioFile.click());
-    d.importMidiBtn.addEventListener('click', () => d.midiFile.click());
-    d.dropzone.addEventListener('click', () => d.audioFile.click());
+    d.importAudioBtn.addEventListener('click', () => this._openFilePicker(d.audioFile, 'audio'));
+    d.importMidiBtn.addEventListener('click', () => this._openFilePicker(d.midiFile, 'midi', { multiple: true }));
+    d.dropzone.addEventListener('click', () => this._openFilePicker(d.audioFile, 'audio'));
     d.demoBtn.addEventListener('click', () => this._loadDemo(true));
     d.audioFile.addEventListener('change', () => {
       const file = d.audioFile.files?.[0];
@@ -1545,7 +1549,7 @@ class NeonScopeApp {
       d.midiFile.value = '';
       if (files.length) this._loadMidiFiles(files);
     });
-    d.midiBusImportBtn?.addEventListener('click', () => d.midiFile.click());
+    d.midiBusImportBtn?.addEventListener('click', () => this._openFilePicker(d.midiFile, 'midi', { multiple: true }));
     this._bindMidiBus();
     this._bindDrumBoard();
     d.bgFile.addEventListener('change', () => {
@@ -1955,7 +1959,7 @@ class NeonScopeApp {
       }
       const pick = e.target.closest('[data-opt-image-pick]');
       if (pick) {
-        d.moduleOptions.querySelector(`[data-opt-image-file="${CSS.escape(pick.dataset.optImagePick)}"]`)?.click();
+        this._openFilePicker(d.moduleOptions.querySelector(`[data-opt-image-file="${CSS.escape(pick.dataset.optImagePick)}"]`), 'image');
         return;
       }
       const clear = e.target.closest('[data-opt-image-clear]');
@@ -2298,7 +2302,7 @@ class NeonScopeApp {
     this.dom.layoutSaveBtn?.addEventListener('click', () => this._saveLayoutSlot());
     this.dom.layoutLoadBtn?.addEventListener('click', () => this._loadLayoutSlot());
     this.dom.layoutExportBtn?.addEventListener('click', () => this._exportLayoutSlot());
-    this.dom.layoutImportBtn?.addEventListener('click', () => this.dom.layoutFile?.click());
+    this.dom.layoutImportBtn?.addEventListener('click', () => this._openFilePicker(this.dom.layoutFile, 'layout'));
     this.dom.layoutFile?.addEventListener('change', () => {
       const file = this.dom.layoutFile.files?.[0];
       this.dom.layoutFile.value = '';
@@ -2313,10 +2317,10 @@ class NeonScopeApp {
       }
     });
     this.dom.pluginCheckUpdates?.addEventListener('click', () => this._checkPluginUpdates());
-    this.dom.pluginImportLocal?.addEventListener('click', () => this.dom.pluginFolder?.click());
+    this.dom.pluginImportLocal?.addEventListener('click', () => this._openFilePicker(this.dom.pluginFolder, 'plugin-folder', { directory: true }));
     $('#pluginDedupe')?.addEventListener('click', () => this._dedupePluginRecords({ silent: false }));
     $('#addonPackExport')?.addEventListener('click', () => this._exportAddonPack());
-    $('#addonPackImport')?.addEventListener('click', () => $('#addonPackFile')?.click());
+    $('#addonPackImport')?.addEventListener('click', () => this._openFilePicker($('#addonPackFile'), 'addonpack'));
     $('#addonPackFile')?.addEventListener('change', () => {
       const input = $('#addonPackFile');
       const file = input?.files?.[0];
@@ -2346,7 +2350,7 @@ class NeonScopeApp {
       }
       const pick = e.target.closest('[data-plugin-image-pick]');
       if (pick) {
-        this.dom.pluginList.querySelector(`[data-plugin-image-file="${CSS.escape(pick.dataset.pluginImagePick)}"][data-plugin-id="${CSS.escape(pick.dataset.pluginId || '')}"]`)?.click();
+        this._openFilePicker(this.dom.pluginList.querySelector(`[data-plugin-image-file="${CSS.escape(pick.dataset.pluginImagePick)}"][data-plugin-id="${CSS.escape(pick.dataset.pluginId || '')}"]`), 'image');
         return;
       }
       const clear = e.target.closest('[data-plugin-image-clear]');
@@ -2461,7 +2465,7 @@ class NeonScopeApp {
     this.dom.savePathView.addEventListener('click', () => this._openFolder('save'));
     this.dom.exportPathView.addEventListener('click', () => this._openFolder('export'));
     this.dom.animScriptApply.addEventListener('click', () => this._applyAnimationScript());
-    this.dom.animScriptImport.addEventListener('click', () => this.dom.animScriptFile.click());
+    this.dom.animScriptImport.addEventListener('click', () => this._openFilePicker(this.dom.animScriptFile, 'animation'));
     this.dom.animScriptFile.addEventListener('change', async () => {
       const file = this.dom.animScriptFile.files?.[0];
       this.dom.animScriptFile.value = '';
@@ -2496,7 +2500,7 @@ class NeonScopeApp {
     });
     this.dom.animScriptExport.addEventListener('click', () => this._exportAnimationScript());
     this.dom.fileAnimExportBtn.addEventListener('click', () => this._exportAnimationScript());
-    this.dom.fileAnimImportBtn.addEventListener('click', () => this.dom.animScriptFile.click());
+    this.dom.fileAnimImportBtn.addEventListener('click', () => this._openFilePicker(this.dom.animScriptFile, 'animation'));
     this.dom.animScript.value = serializeAnimationCues(this.state.animationCues || []);
   }
 
@@ -2601,13 +2605,13 @@ class NeonScopeApp {
       case 'new-archive': this._newArchiveFlow(); break;
       case 'open-archive': this._pickArchive(); break;
       case 'save-archive': this._saveArchive(); break;
-      case 'import-audio': this.dom.audioFile?.click(); break;
-      case 'import-midi': this.dom.midiFile?.click(); break;
+      case 'import-audio': this._openFilePicker(this.dom.audioFile, 'audio'); break;
+      case 'import-midi': this._openFilePicker(this.dom.midiFile, 'midi', { multiple: true }); break;
       case 'import-layout': this.dom.layoutImportBtn?.click(); break;
       case 'export-layout': this.dom.layoutExportBtn?.click(); break;
       case 'export-video': this._openExport(); break;
       case 'export-animation': this._exportAnimationScript(); break;
-      case 'import-animation': this.dom.fileAnimImportBtn?.click(); break;
+      case 'import-animation': this._openFilePicker(this.dom.animScriptFile, 'animation'); break;
       case 'editing-toggle': this._setEditing(!this.state.settings.editing); break;
       case 'snap-toggle': this._setSnap(!this.state.settings.snap); break;
       case 'loop-toggle': this._toggleLoop(); break;
@@ -4256,6 +4260,45 @@ class NeonScopeApp {
   }
 
   /** 选存档：原生宿主走系统对话框（隐藏的 file input 在 WebView2 设置窗口里点不出） */
+  /** 宿主文件选择：选择框结果通过 local-files-picked 消息异步返回 */
+  _hostPickFiles(kind, opts = {}) {
+    return new Promise((resolve) => {
+      if (!this._pendingHostPick) this._pendingHostPick = new Map();
+      const requestId = 'p' + Math.random().toString(36).slice(2);
+      this._pendingHostPick.set(requestId, resolve);
+      window.chrome.webview.postMessage({ action: 'choose-file', requestId, kind, multiple: !!opts.multiple, directory: !!opts.directory });
+    });
+  }
+
+  async _pickIntoInput(input, kind, opts = {}) {
+    if (!input) return;
+    const items = await this._hostPickFiles(kind, opts);
+    if (!items.length) return;
+    const dt = new DataTransfer();
+    for (const item of items) {
+      try {
+        const res = await fetch('/api/local-file?path=' + encodeURIComponent(item.path));
+        if (!res.ok) continue;
+        const blob = await res.blob();
+        const file = new File([blob], item.name || 'file', { type: blob.type || '' });
+        if (item.relativePath) Object.defineProperty(file, 'webkitRelativePath', { value: item.relativePath });
+        dt.items.add(file);
+      } catch { /* 单个文件失败不影响其他 */ }
+    }
+    if (!dt.files.length) { this._toast('没有读到所选文件', 'error', 3600); return; }
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  _openFilePicker(input, kind, opts = {}) {
+    if (!input) return;
+    if (this._isNative && window.chrome?.webview) {
+      this._pickIntoInput(input, kind, opts).catch((err) => this._toast('导入失败：' + (err?.message || err), 'error', 4600));
+      return;
+    }
+    input.click();
+  }
+
   _pickArchive() {
     if (this._isNative && window.chrome?.webview) {
       try { window.chrome.webview.postMessage({ action: 'choose-archive' }); return; } catch { /* 回退 */ }
