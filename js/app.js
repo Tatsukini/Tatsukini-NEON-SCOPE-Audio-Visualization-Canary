@@ -117,8 +117,16 @@ const SHORTCUT_ACTIONS = [
   { id: 'loop', label: '循环播放', code: 'LOOP', group: '播放', default: 'KeyL' },
   { id: 'seek_back', label: '后退 1 秒（长按连续后退）', code: 'SEEK -1S', group: '播放', default: 'ArrowLeft' },
   { id: 'seek_forward', label: '前进 1 秒（长按连续前进）', code: 'SEEK +1S', group: '播放', default: 'ArrowRight' },
+  { id: 'seek_back_5', label: '后退 5 秒', code: 'SEEK -5S', group: '播放', default: 'Alt+ArrowLeft' },
+  { id: 'seek_forward_5', label: '前进 5 秒', code: 'SEEK +5S', group: '播放', default: 'Alt+ArrowRight' },
+  { id: 'volume_down', label: '音量 -5%', code: 'VOL -', group: '播放', default: 'BracketLeft' },
+  { id: 'volume_up', label: '音量 +5%', code: 'VOL +', group: '播放', default: 'BracketRight' },
+  { id: 'mute_toggle', label: '静音 / 恢复音量', code: 'MUTE', group: '播放', default: 'KeyM' },
   { id: 'open_export', label: '打开视频导出', code: 'EXPORT', group: '播放', default: 'Ctrl+Shift+KeyE' },
   { id: 'save_archive', label: '保存工程存档', code: 'SAVE', group: '文件', default: 'Ctrl+KeyS' },
+  { id: 'save_archive_as', label: '工程存档另存为…', code: 'SAVE AS', group: '文件', default: 'Ctrl+Shift+KeyS' },
+  { id: 'import_audio', label: '导入音频…', code: 'IMPORT AUDIO', group: '文件', default: 'Ctrl+KeyO' },
+  { id: 'import_midi', label: '导入 MIDI…', code: 'IMPORT MIDI', group: '文件', default: 'Ctrl+Shift+KeyM' },
   { id: 'snap', label: '吸附对齐', code: 'SNAP', group: '编辑', default: 'KeyG' },
   { id: 'timeline_align', label: '时间轴对齐参考', code: 'ALIGN', group: '动画', default: 'Ctrl+KeyK' },
   { id: 'anim_undo', label: '撤销动画编辑', code: 'UNDO', group: '动画', default: 'Ctrl+KeyZ' },
@@ -126,6 +134,8 @@ const SHORTCUT_ACTIONS = [
   { id: 'edit_mode', label: '编辑 / 预览模式', code: 'EDIT', group: '编辑', default: 'KeyE' },
   { id: 'delete_module', label: '删除所选动作或模块', code: 'DELETE', group: '编辑', default: 'Delete' },
   { id: 'duplicate_module', label: '复制所选模块', code: 'DUPLICATE', group: '编辑', default: 'Ctrl+KeyD' },
+  { id: 'layer_forward', label: '所选模块上移一层', code: 'LAYER +', group: '编辑', default: 'Ctrl+BracketRight' },
+  { id: 'layer_backward', label: '所选模块下移一层', code: 'LAYER -', group: '编辑', default: 'Ctrl+BracketLeft' },
   { id: 'center_h', label: '模块水平居中', code: 'CENTER H', group: '编辑', default: 'Shift+KeyH' },
   { id: 'center_v', label: '模块垂直居中', code: 'CENTER V', group: '编辑', default: 'Shift+KeyV' },
   { id: 'nudge_left', label: '微调：向左 10px', code: 'NUDGE', group: '编辑', default: 'Shift+ArrowLeft' },
@@ -142,6 +152,9 @@ const SHORTCUT_ACTIONS = [
   { id: 'open_shortcuts', label: '快捷键映射表', code: 'KEY MAP', group: '窗口', default: 'F1' },
   { id: 'open_help', label: '工作台指南', code: 'HELP', group: '窗口', default: 'F2' },
   { id: 'toggle_timeline', label: '显示 / 收起时间轴', code: 'TIMELINE', group: '窗口', default: 'KeyT' },
+  { id: 'timeline_zoom_in', label: '放大时间轴', code: 'TL ZOOM +', group: '动画', default: 'Alt+Equal' },
+  { id: 'timeline_zoom_out', label: '缩小时间轴', code: 'TL ZOOM -', group: '动画', default: 'Alt+Minus' },
+  { id: 'fit_stage', label: '舞台画布适配窗口', code: 'FIT STAGE', group: '窗口', default: 'KeyW' },
   { id: 'toggle_keyframes', label: '显示关键帧管理总线', code: 'KEYFRAMES', group: '窗口', default: 'KeyK' },
   { id: 'add_action', label: '添加动画动作', code: 'ADD ACTION', group: '动画', default: 'KeyA' },
   { id: 'open_stage_window', label: '打开独立舞台窗口', code: 'STAGE', group: '窗口', default: 'F3' },
@@ -156,7 +169,7 @@ const DEFAULT_KEYBINDS = Object.fromEntries(SHORTCUT_ACTIONS.map((action) => [ac
 const FIXED_SHORTCUTS = [
   { keys: 'Esc', label: '关闭当前弹窗 / 退出专注预览 / 取消模块选择' },
   { keys: 'Ctrl + Y', label: '重做动画编辑（Ctrl + Shift + Z 之外的等价键）' },
-  { keys: 'Ctrl + 滚轮', label: '界面缩放（时间轴面板内为时间轴缩放）' },
+  { keys: 'Ctrl + Shift + 滚轮', label: '界面缩放（时间轴面板内为时间轴缩放）；单独的 Ctrl + 滚轮不再触发缩放' },
   { keys: 'Delete / Num .', label: '关键帧编辑器内删除所选关键帧' },
   { keys: 'Esc / Tab', label: '快捷键录制时取消录制' },
   { keys: 'Ctrl + Shift + 左键', label: 'MIDI 轨道行内删除该轨道' },
@@ -1496,6 +1509,8 @@ class NeonScopeApp {
       if (!e.ctrlKey || e.altKey || e.metaKey) return;
       if (e.target.closest?.('#timelinePanel')) return;
       e.preventDefault();
+      // WebView2 自带 Ctrl+滚轮 页面缩放，界面缩放改用 Ctrl+Shift+滚轮
+      if (!e.shiftKey) return;
       const step = e.deltaY < 0 ? 5 : -5;
       this._setUiScale((this.state.settings.uiScale || 100) + step, { silent: true });
     }, { passive: false });
@@ -3150,7 +3165,8 @@ class NeonScopeApp {
     this.dom.timelineAddCue.addEventListener('click', () => this._openActionBuilder('effect'));
     this.dom.timelinePanel.addEventListener('wheel', (e) => {
       const scroll = this.dom.timelineScroll;
-      if (!e.ctrlKey && !e.altKey) {
+      const zoomMod = e.ctrlKey && e.shiftKey;
+      if (!zoomMod && !e.altKey) {
         // Plain wheel pans the visible time range instead of scrolling vertically.
         const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? scroll.clientWidth : 1;
         const delta = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * unit;
@@ -3162,7 +3178,7 @@ class NeonScopeApp {
       }
       e.preventDefault();
       const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-      if (e.ctrlKey) {
+      if (zoomMod) {
         const scroll = this.dom.timelineScroll;
         const rect = scroll.getBoundingClientRect();
         const localX = clamp(e.clientX - rect.left, 0, rect.width);
@@ -8790,8 +8806,49 @@ class NeonScopeApp {
       case 'add_action': this._openActionBuilder('effect'); break;
       case 'open_stage_window': this._openStageWindow(); break;
       case 'reset_panels': this._resetPanels(); break;
-      default: break;
-    }
+  case 'seek_back_5':
+  case 'seek_forward_5': {
+    if (this.state.exporting) return;
+    this._seekBy(id === 'seek_forward_5' ? 5 : -5);
+    break;
+  }
+  case 'volume_down':
+  case 'volume_up': {
+    const value = clamp((Number(this.state.settings.volume) || 0) + (id === 'volume_up' ? 5 : -5), 0, 100);
+    this.state.settings.volume = value;
+    this.audio.setVolume(value / 100);
+    if (this.dom.volume) this.dom.volume.value = String(value);
+    this._toast(`音量 · ${value}%`, '', 1600);
+    this._persist();
+    break;
+  }
+  case 'mute_toggle': {
+    const current = Number(this.state.settings.volume) || 0;
+    if (current > 0) { this._muteVolume = current; this.state.settings.volume = 0; }
+    else { this.state.settings.volume = clamp(Number(this._muteVolume) || 50, 5, 100); }
+    this.audio.setVolume(this.state.settings.volume / 100);
+    if (this.dom.volume) this.dom.volume.value = String(this.state.settings.volume);
+    this._toast(this.state.settings.volume > 0 ? `音量 · ${this.state.settings.volume}%` : '已静音', '', 1600);
+    this._persist();
+    break;
+  }
+  case 'import_audio': this._openFilePicker(this.dom.audioFile, 'audio'); break;
+  case 'import_midi': this._openFilePicker(this.dom.midiFile, 'midi', { multiple: true }); break;
+  case 'save_archive_as': this._saveArchive({ as: true }); break;
+  case 'fit_stage': this.visualizer._resize(); this._toast('画布已适配窗口'); break;
+  case 'layer_forward':
+  case 'layer_backward':
+    if (editing && selected) this._layerSelected(id === 'layer_forward' ? 1 : -1);
+    break;
+  case 'timeline_zoom_in':
+  case 'timeline_zoom_out': {
+    const delta = id === 'timeline_zoom_in' ? 0.25 : -0.25;
+    this._timelineZoom = clamp((this._timelineZoom || 1) + delta, 0.5, 4);
+    this._renderTimeline();
+    break;
+  }
+  default: break;
+}
   }
 
   _bindShortcutUI() {
