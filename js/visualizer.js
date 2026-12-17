@@ -1,5 +1,5 @@
 ﻿// Copyright (C) 2026 Tatsukini
-import { STAGE_W, STAGE_H, clamp, formatTC, formatShortTime, mixHex, withAlpha, automationValueAt, resolveThemeColors, hexAlpha, isHexColor, MODULE_DEFS, clampModulePosition, moduleVisibleFraction, MODULE_MIN_VISIBLE } from './core.js';
+import { STAGE_W, STAGE_H, clamp, formatTC, formatShortTime, mixHex, withAlpha, automationValueAt, resolveThemeColors, hexAlpha, isHexColor, MODULE_DEFS, clampModulePosition, moduleVisibleEnough, MAX_MODULE_W, MAX_MODULE_H } from './core.js';
 import { BackgroundRenderer } from './background.js';
 import { drawVisualModule } from './modules.js';
 import { resolveTimeSignature } from './music.js';
@@ -352,8 +352,33 @@ export class Visualizer {
       mod.x = Math.round(nx);
       mod.y = Math.round(ny);
     } else {
-      const geom = this._resizeGeometry(d.mode, dx, dy, d);
+      // ToDo 17：旋转后的手柄先把屏幕位移旋回模块局部坐标，再按手柄方向算几何
+      const theta = (Number(mod.rotation) || 0) * Math.PI / 180;
+      const cosT = Math.cos(theta);
+      const sinT = Math.sin(theta);
+      const ldx = dx * cosT + dy * sinT;
+      const ldy = -dx * sinT + dy * cosT;
+      const geom = this._resizeGeometry(d.mode, ldx, ldy, d);
       if (snap) this._snapResize(geom, d.mode);
+      if (theta) {
+        // 旋转后矩形绕中心旋转：缩放时把「对角」钉在原屏幕位置，被拖的那个手柄才会跟着指针
+        const sx = d.mode.includes('e') ? 1 : -1;
+        const sy = d.mode.includes('s') ? 1 : -1;
+        const oldCx = d.startX + d.startW / 2;
+        const oldCy = d.startY + d.startH / 2;
+        const newCx = geom.x + geom.w / 2;
+        const newCy = geom.y + geom.h / 2;
+        const rotX = (x, y) => x * cosT - y * sinT;
+        const rotY = (x, y) => x * sinT + y * cosT;
+        const ovx = -sx * d.startW / 2;
+        const ovy = -sy * d.startH / 2;
+        const nvx = -sx * geom.w / 2;
+        const nvy = -sy * geom.h / 2;
+        const dxFix = (oldCx + rotX(ovx, ovy)) - (newCx + rotX(nvx, nvy));
+        const dyFix = (oldCy + rotY(ovx, ovy)) - (newCy + rotY(nvx, nvy));
+        geom.x += dxFix;
+        geom.y += dyFix;
+      }
       this._applyResize(mod, geom);
     }
     this.updateModuleElement(mod);
@@ -395,8 +420,9 @@ export class Visualizer {
     const def = MODULE_DEFS[mod.type] || {};
     const minW = Math.max(MIN_W, Number(def.minW) || 0);
     const minH = Math.max(MIN_H, Number(def.minH) || 0);
-    const maxW = Math.min(STAGE_W, Number(def.maxW) || STAGE_W);
-    const maxH = Math.min(STAGE_H, Number(def.maxH) || STAGE_H);
+    // ToDo 18：所有模块宽/高上限提升到舞台的 150%（不再受类型 maxW 限制）
+    const maxW = MAX_MODULE_W;
+    const maxH = MAX_MODULE_H;
     if (w < minW) {
       if (g.x !== mod.x) x = mod.x + mod.w - minW;
       w = minW;
@@ -415,7 +441,7 @@ export class Visualizer {
     }
     // 允许最多一半移出舞台：只要求可见面积 ≥ 50%；超出这一帧就不改几何（不会把模块拉回舞台内）
     const probe = { ...mod, x, y, w, h };
-    if (moduleVisibleFraction(probe) < MODULE_MIN_VISIBLE - 1e-6) return;
+    if (!moduleVisibleEnough(probe)) return;
     mod.x = Math.round(x);
     mod.y = Math.round(y);
     mod.w = Math.round(w);

@@ -8,7 +8,7 @@ import {
   formatShortTime, humanBytes, safeRead, safeStore, safeParse, debounce,
   APP_VERSION, APP_CHANNEL, APP_BUILD, APP_CHANNEL_KIND, APP_VERSION_TAG, APP_RELEASE_REPO,
   APP_ADDON_MANAGER_BUNDLED,
-  clampModulePosition, moduleVisibleFraction, MODULE_MIN_VISIBLE,
+  clampModulePosition, moduleVisibleEnough, MAX_MODULE_W, MAX_MODULE_H,
 } from './core.js';
 import { AudioEngine } from './audio.js';
 import { createZip, readZip } from './neonzip.js';
@@ -1321,8 +1321,8 @@ class NeonScopeApp {
       let id = typeof raw.id === 'string' && raw.id ? raw.id : uid(raw.type);
       if (seen.has(id)) id = uid(raw.type);
       seen.add(id);
-      let w = clamp(Number(raw.w) || def.w, def.minW || 100, Math.min(def.maxW || STAGE_W, STAGE_W));
-      let h = clamp(Number(raw.h) || def.h, def.minH || 80, Math.min(def.maxH || STAGE_H, STAGE_H));
+      let w = clamp(Number(raw.w) || def.w, def.minW || 100, MAX_MODULE_W);
+      let h = clamp(Number(raw.h) || def.h, def.minH || 80, MAX_MODULE_H);
       const startPos = clampModulePosition({ w, h, rotation: Number(raw.rotation) || 0 }, Number(raw.x) || 0, Number(raw.y) || 0);
       let x = startPos.x;
       let y = startPos.y;
@@ -2099,10 +2099,10 @@ class NeonScopeApp {
         let value = Number(input.value);
         if (!Number.isFinite(value)) { this._syncGeometryFields(mod); return; }
         if (key === 'w' || key === 'h') {
-          const cap = key === 'w' ? Math.min(STAGE_W, STAGE_W - mod.x) : Math.min(STAGE_H, STAGE_H - mod.y);
+          const cap = key === 'w' ? MAX_MODULE_W : MAX_MODULE_H;
           value = clamp(value, min, Math.max(min, cap));
           mod[key] = Math.round(value);
-          if (moduleVisibleFraction(mod) < MODULE_MIN_VISIBLE - 1e-6) {
+          if (!moduleVisibleEnough(mod)) {
             const pos = clampModulePosition(mod, mod.x, mod.y);
             mod.x = Math.round(pos.x);
             mod.y = Math.round(pos.y);
@@ -4111,7 +4111,7 @@ class NeonScopeApp {
 
   /** 存档里不保存的主题 / 界面字段（只属于本机软件，不属于工程） */
   _archiveSettingsForSave() {
-    const keys = ['uiTheme', 'uiMode', 'uiFont', 'uiScale', 'language', 'themeBg', 'themeWindow', 'themeText', 'themeChart', 'themeChartFollow', 'accent', 'accentAlpha', 'sfx', 'sfxVolume', 'savePath', 'exportPath'];
+    const keys = ['uiTheme', 'uiMode', 'uiFont', 'uiScale', 'language', 'themeBg', 'themeWindow', 'themeText', 'themeChart', 'themeChartFollow', 'accent', 'accentAlpha', 'sfx', 'sfxVolume', 'savePath', 'exportPath', 'restoreAutosave'];
     const settings = { ...(this.state.settings || {}) };
     for (const key of keys) delete settings[key];
     return settings;
@@ -4119,7 +4119,7 @@ class NeonScopeApp {
 
   /** 导入旧存档时，主题相关字段用当前软件的设置覆盖（不随存档改变） */
   _archiveSettingsForImport(incoming) {
-    const keys = ['uiTheme', 'uiMode', 'uiFont', 'uiScale', 'language', 'themeBg', 'themeWindow', 'themeText', 'themeChart', 'themeChartFollow', 'accent', 'accentAlpha', 'sfx', 'sfxVolume', 'savePath', 'exportPath'];
+    const keys = ['uiTheme', 'uiMode', 'uiFont', 'uiScale', 'language', 'themeBg', 'themeWindow', 'themeText', 'themeChart', 'themeChartFollow', 'accent', 'accentAlpha', 'sfx', 'sfxVolume', 'savePath', 'exportPath', 'restoreAutosave'];
     const merged = { ...(incoming || {}) };
     for (const key of keys) {
       if (key in this.state.settings) merged[key] = this.state.settings[key];
@@ -4846,8 +4846,8 @@ class NeonScopeApp {
       mod.x = Math.round(ppos.x);
       mod.y = Math.round(ppos.y);
     }
-    if (patch.w !== undefined) mod.w = Math.round(num(patch.w, 100, Math.min(STAGE_W, STAGE_W - mod.x), mod.w));
-    if (patch.h !== undefined) mod.h = Math.round(num(patch.h, 60, Math.min(STAGE_H, STAGE_H - mod.y), mod.h));
+    if (patch.w !== undefined) mod.w = Math.round(num(patch.w, 100, MAX_MODULE_W, mod.w));
+    if (patch.h !== undefined) mod.h = Math.round(num(patch.h, 60, MAX_MODULE_H, mod.h));
     if (patch.opacity !== undefined) mod.opacity = clamp(num(patch.opacity, 0, 1, mod.opacity ?? 1), 0, 1);
     if (patch.bgOpacity !== undefined) mod.bgOpacity = clamp(num(patch.bgOpacity, 0, 1, mod.bgOpacity ?? 1), 0, 1);
     if (patch.chartOpacity !== undefined) mod.chartOpacity = clamp(num(patch.chartOpacity, 0, 1, mod.chartOpacity ?? 1), 0, 1);
@@ -9191,6 +9191,9 @@ class NeonScopeApp {
         restored = await this._restoreAutosaveArchive();
       }
       if (!restored) await this._loadDemo(false);
+      if (!restored && this.state.settings.restoreAutosave) {
+        this._toast('自动存档恢复失败：' + (this._lastAutosaveRestoreError || '未知原因'), 'error', 6000);
+      }
     } catch (err) {
       console.error(err);
       this._toast(`恢复存档失败：${err.message}`, 'error', 5200);
@@ -9465,21 +9468,26 @@ class NeonScopeApp {
   }
 
   async _restoreAutosaveArchive() {
+    this._lastAutosaveRestoreError = '';
     try {
       if (this._isNative) {
-        const response = await fetch(`/api/autosave${this._autosaveQuery()}`, { cache: 'no-store' });
-        if (!response.ok) return false;
+        const query = this._autosaveQuery();
+        let response = await fetch(`/api/autosave${query}`, { cache: 'no-store' });
+        // 保存时带了自定义 folder，但读取时该目录可能已不可用——再试一次默认路径
+        if (!response.ok && query) response = await fetch('/api/autosave', { cache: 'no-store' });
+        if (!response.ok) { this._lastAutosaveRestoreError = '未找到自动存档（HTTP ' + response.status + '）'; return false; }
         const buffer = await response.arrayBuffer();
-        if (buffer.byteLength <= 1024) return false;
+        if (buffer.byteLength <= 1024) { this._lastAutosaveRestoreError = '自动存档为空或损坏'; return false; }
         const name = decodeURIComponent(response.headers.get('X-File-Name') || 'autosave.NEON');
         await this._importZipArchive(name, buffer, { confirm: false });
         return true;
       }
       const record = await getAutosaveArchive();
-      if (!record?.bytes?.byteLength) return false;
+      if (!record?.bytes?.byteLength) { this._lastAutosaveRestoreError = '没有可用的自动存档'; return false; }
       await this._importZipArchive('autosave.NEON', record.bytes, { confirm: false });
       return true;
     } catch (err) {
+      this._lastAutosaveRestoreError = String(err?.message || err || '未知错误');
       console.warn('Autosave restore failed:', err);
       return false;
     }
@@ -11566,10 +11574,11 @@ class NeonScopeApp {
       case 'center_v': this._centerSelected('v'); break;
       case 'reset_size': {
         const def = MODULE_DEFS[mod.type];
-        mod.w = Math.min(STAGE_W, def.w);
-        mod.h = Math.min(STAGE_H, def.h);
-        mod.x = clamp(mod.x, 0, STAGE_W - mod.w);
-        mod.y = clamp(mod.y, 0, STAGE_H - mod.h);
+        mod.w = Math.min(MAX_MODULE_W, def.w);
+        mod.h = Math.min(MAX_MODULE_H, def.h);
+        const rp = clampModulePosition({ ...mod, w: mod.w, h: mod.h }, mod.x, mod.y);
+        mod.x = Math.round(rp.x);
+        mod.y = Math.round(rp.y);
         this.visualizer.syncOverlay();
         this._syncGeometryFields(mod);
         this._persist();
@@ -12674,6 +12683,14 @@ class NeonScopeApp {
         keybinds: this.keybinds,
       };
       safeStore(SETTINGS_SYNC_KEY, JSON.stringify(syncPayload));
+      // 同时合并回项目设置：不依赖主窗口一定收到消息/存储事件
+      try {
+        const stored = JSON.parse(safeRead(STORAGE_KEY) || 'null');
+        if (stored && stored.settings) {
+          stored.settings = { ...stored.settings, ...syncPayload.settings };
+          safeStore(STORAGE_KEY, JSON.stringify(stored));
+        }
+      } catch { /* optional */ }
       if (this._isNative) {
         window.chrome.webview.postMessage({
           action: 'settings-updated',

@@ -1,7 +1,7 @@
 ﻿// Copyright (C) 2026 Tatsukini
 export const APP_VERSION = '0.1.4';
 export const APP_CHANNEL = 'Alpha_Canary';
-export const APP_BUILD = '1215_16';
+export const APP_BUILD = '1215_17';
 // 自用 / dev 构建自带插件管理器；发布给用户的包由 build-native.ps1 -ForDistribution
 // 把它改成 false，程序本体不再带管理器，改由设置页下载。
 export const APP_ADDON_MANAGER_BUNDLED = true;
@@ -206,9 +206,13 @@ export function uid(prefix = 'm') {
 
 export function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 
-// ── 模块位置规则（ToDo 16）──────────────────────────────
-// 模块最多一半面积移出舞台：旋转后的模块按「旋转外接框」计算可见面积比例。
+// ── 模块位置 / 尺寸规则（ToDo 16 / 18）──────────────────
+// 模块最多一半面积移出舞台；旋转后的模块按「旋转外接框」计算可见面积。
+// 模块可以放大到 1.5× 舞台（ToDo 18）：这时「一半面积」改成「舞台面积的一半」，
+// 否则 150%×150% 的模块在舞台上最多只能露出 44.4%，永远无法满足原规则。
 export const MODULE_MIN_VISIBLE = 0.5;
+export const MAX_MODULE_W = STAGE_W * 1.5;
+export const MAX_MODULE_H = STAGE_H * 1.5;
 
 function moduleFootprint(mod) {
   const rot = (Number(mod.rotation) || 0) * Math.PI / 180;
@@ -219,15 +223,31 @@ function moduleFootprint(mod) {
   return { bw, bh, cx: mod.x + mod.w / 2, cy: mod.y + mod.h / 2 };
 }
 
-/** 模块（含旋转外接框）落在舞台内的面积比例，0..1 */
-export function moduleVisibleFraction(mod) {
+function moduleVisibleArea(mod) {
   const { bw, bh, cx, cy } = moduleFootprint(mod);
   const ox = Math.max(0, Math.min(cx + bw / 2, STAGE_W) - Math.max(cx - bw / 2, 0));
   const oy = Math.max(0, Math.min(cy + bh / 2, STAGE_H) - Math.max(cy - bh / 2, 0));
-  return (ox * oy) / Math.max(1, bw * bh);
+  return ox * oy;
 }
 
-/** 只夹 x 或 y：另一轴不变，要求两轴可见比例乘积 ≥ 50% */
+/** 可见面积的目标：外接框面积的 50%，但外接框比舞台大时改为舞台面积的 50% */
+export function moduleVisibleTarget(mod) {
+  const { bw, bh } = moduleFootprint(mod);
+  return MODULE_MIN_VISIBLE * Math.min(bw * bh, STAGE_W * STAGE_H);
+}
+
+/** 模块（含旋转外接框）落在舞台内的面积比例，0..1 */
+export function moduleVisibleFraction(mod) {
+  const { bw, bh } = moduleFootprint(mod);
+  return moduleVisibleArea(mod) / Math.max(1, bw * bh);
+}
+
+/** 是否满足可见面积要求（ToDo 16 + 18 的合并规则） */
+export function moduleVisibleEnough(mod) {
+  return moduleVisibleArea(mod) >= moduleVisibleTarget(mod) - 1e-6;
+}
+
+/** 只夹 x 或 y：另一轴不变，让可见面积达到目标 */
 export function clampModuleAxis(mod, axis, value) {
   const { bw, bh, cx, cy } = moduleFootprint(mod);
   const isX = axis === 'x';
@@ -237,17 +257,19 @@ export function clampModuleAxis(mod, axis, value) {
   const otherStage = isX ? STAGE_H : STAGE_W;
   const otherCenter = isX ? cy : cx;
   const otherOverlap = Math.max(0, Math.min(otherCenter + otherSize / 2, otherStage) - Math.max(otherCenter - otherSize / 2, 0));
-  const otherFrac = Math.min(1, otherOverlap / Math.max(1, otherSize));
-  const need = otherFrac <= 0.0001 ? 1 : Math.min(1, MODULE_MIN_VISIBLE / otherFrac);
+  const target = moduleVisibleTarget(mod);
+  const needPx = otherOverlap <= 0.0001 ? size : Math.min(size, target / otherOverlap);
+  // 这一轴至少要露出 needPx 像素（转成占外接框的比例 f）
+  const f = Math.max(0, Math.min(1, needPx / Math.max(1, size)));
   const dim = isX ? mod.w : mod.h;
   const center = value + dim / 2;
-  const minCenter = (need - 0.5) * size;
-  const maxCenter = stage + (0.5 - need) * size;
+  const minCenter = (f - 0.5) * size;
+  const maxCenter = stage + (0.5 - f) * size;
   const clamped = Math.min(Math.max(center, minCenter), maxCenter);
   return clamped - dim / 2;
 }
 
-/** 同时夹 x/y：把位置约束在「舞台内至少一半面积」的范围内 */
+/** 同时夹 x/y：把位置约束在「舞台内可见面积达标」的范围内 */
 export function clampModulePosition(mod, x, y) {
   const probe = { ...mod, x, y };
   probe.x = clampModuleAxis(probe, 'x', probe.x);
@@ -255,6 +277,7 @@ export function clampModulePosition(mod, x, y) {
   probe.x = clampModuleAxis(probe, 'x', probe.x);
   return { x: probe.x, y: probe.y };
 }
+
 export function lerp(a, b, t) { return a + (b - a) * t; }
 export function invLerp(a, b, v) { return (v - a) / (b - a); }
 export function smoothstep(a, b, x) {

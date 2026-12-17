@@ -1012,30 +1012,6 @@
               <p class="section-help">开启后每帧都作用，不用再在动画里挂「特效 → 色差震动」。动画动作里的同名特效仍可单独打点，两者叠加。</p>
             </div>
             <div class="setting-block">
-              <div class="setting-block-head"><span data-i18n="settings.block.previewFps">预览帧率</span><em>PREVIEW PERFORMANCE</em></div>
-              <label class="module-option-field"><span>目标帧率</span>
-                <select id="previewFps">
-                  <option value="10">10 FPS</option>
-                  <option value="15">15 FPS</option>
-                  <option value="20">20 FPS</option>
-                  <option value="24">24 FPS</option>
-                  <option value="30">30 FPS</option>
-                  <option value="45">45 FPS</option>
-                  <option value="60" selected>60 FPS</option>
-                  <option value="90">90 FPS</option>
-                  <option value="120">120 FPS</option>
-                  <option value="144">144 FPS</option>
-                  <option value="165">165 FPS</option>
-                  <option value="240">240 FPS</option>
-                  <option value="0">UNLIMITED · 无限制</option>
-                </select>
-              </label>
-              <label class="check-row"><input type="checkbox" id="previewVsync" checked /><span>垂直同步（VSync）</span></label>
-              <label class="check-row"><input type="checkbox" id="profilerToggle" /><span>性能分析模式（逐模块耗时角标）</span></label>
-              <p class="section-help">VSync 开启时跟随显示器刷新；关闭后按目标帧率定时渲染。无限制模式会尽可能快地渲染，可能占用较高 CPU / GPU。</p>
-              <p class="section-help">性能分析模式会在每个模块左上角显示耗时，右下角显示模块总耗时与帧耗时；关掉即恢复正常绘制。导出时不会画这些角标。</p>
-            </div>
-            <div class="setting-block">
               <div class="setting-block-head"><span data-i18n="settings.block.bgMotion">背景图片动效</span><em>IMAGE MOTION</em></div>
               <label class="module-option-field"><span>动效类型</span>
                 <select id="bgMotion">
@@ -1092,7 +1068,31 @@
             </div>
             <label class="check-row"><input type="checkbox" id="hardwareAuto" checked /><span>自动分配硬件资源</span></label>
             <p class="section-help" id="hardwareInfo">正在检测 CPU / 内存 / GPU…</p>
-            <div class="segmented" id="rendererMode">
+<div class="setting-block">
+              <div class="setting-block-head"><span data-i18n="settings.block.previewFps">预览帧率</span><em>PREVIEW PERFORMANCE</em></div>
+              <label class="module-option-field"><span>目标帧率</span>
+                <select id="previewFps">
+                  <option value="10">10 FPS</option>
+                  <option value="15">15 FPS</option>
+                  <option value="20">20 FPS</option>
+                  <option value="24">24 FPS</option>
+                  <option value="30">30 FPS</option>
+                  <option value="45">45 FPS</option>
+                  <option value="60" selected>60 FPS</option>
+                  <option value="90">90 FPS</option>
+                  <option value="120">120 FPS</option>
+                  <option value="144">144 FPS</option>
+                  <option value="165">165 FPS</option>
+                  <option value="240">240 FPS</option>
+                  <option value="0">UNLIMITED · 无限制</option>
+                </select>
+              </label>
+              <label class="check-row"><input type="checkbox" id="previewVsync" checked /><span>垂直同步（VSync）</span></label>
+              <label class="check-row"><input type="checkbox" id="profilerToggle" /><span>性能分析模式（逐模块耗时角标）</span></label>
+              <p class="section-help">VSync 开启时跟随显示器刷新；关闭后按目标帧率定时渲染。无限制模式会尽可能快地渲染，可能占用较高 CPU / GPU。</p>
+              <p class="section-help">性能分析模式会在每个模块左上角显示耗时，右下角显示模块总耗时与帧耗时；关掉即恢复正常绘制。导出时不会画这些角标。</p>
+            </div>
+                        <div class="segmented" id="rendererMode">
               <button class="active" data-renderer="gpu">GPU 加速</button>
               <button data-renderer="cpu">CPU 兼容</button>
             </div>
