@@ -8,6 +8,7 @@ import {
   formatShortTime, humanBytes, safeRead, safeStore, safeParse, debounce,
   APP_VERSION, APP_CHANNEL, APP_BUILD, APP_CHANNEL_KIND, APP_VERSION_TAG, APP_RELEASE_REPO,
   APP_ADDON_MANAGER_BUNDLED,
+  clampModulePosition, moduleVisibleFraction, MODULE_MIN_VISIBLE,
 } from './core.js';
 import { AudioEngine } from './audio.js';
 import { createZip, readZip } from './neonzip.js';
@@ -1322,8 +1323,9 @@ class NeonScopeApp {
       seen.add(id);
       let w = clamp(Number(raw.w) || def.w, def.minW || 100, Math.min(def.maxW || STAGE_W, STAGE_W));
       let h = clamp(Number(raw.h) || def.h, def.minH || 80, Math.min(def.maxH || STAGE_H, STAGE_H));
-      let x = clamp(Number(raw.x) || 0, 0, STAGE_W - w);
-      let y = clamp(Number(raw.y) || 0, 0, STAGE_H - h);
+      const startPos = clampModulePosition({ w, h, rotation: Number(raw.rotation) || 0 }, Number(raw.x) || 0, Number(raw.y) || 0);
+      let x = startPos.x;
+      let y = startPos.y;
       const color = typeof raw.color === 'string' && isHexColor(raw.color) ? raw.color.toUpperCase() : null;
       const options = {};
       for (const option of (MODULE_OPTIONS[raw.type] || [])) {
@@ -1498,7 +1500,11 @@ class NeonScopeApp {
       this._setUiScale((this.state.settings.uiScale || 100) + step, { silent: true });
     }, { passive: false });
     d.playBtn.addEventListener('click', () => this._togglePlay());
-    d.startPlayBtn.addEventListener('click', () => this._togglePlay());
+    d.startPlayBtn.addEventListener('click', () => {
+      // 已淡出的开始遮罩不能再触发播放/暂停（ToDo 15）
+      if (this.dom.startOverlay.classList.contains('dismissed')) return;
+      this._togglePlay();
+    });
     d.stopBtn.addEventListener('click', () => {
       if (this.state.exporting) return;
       this.audio.stop();
@@ -2093,11 +2099,18 @@ class NeonScopeApp {
         let value = Number(input.value);
         if (!Number.isFinite(value)) { this._syncGeometryFields(mod); return; }
         if (key === 'w' || key === 'h') {
-          value = clamp(value, min, key === 'w' ? STAGE_W - mod.x : STAGE_H - mod.y);
+          const cap = key === 'w' ? Math.min(STAGE_W, STAGE_W - mod.x) : Math.min(STAGE_H, STAGE_H - mod.y);
+          value = clamp(value, min, Math.max(min, cap));
           mod[key] = Math.round(value);
+          if (moduleVisibleFraction(mod) < MODULE_MIN_VISIBLE - 1e-6) {
+            const pos = clampModulePosition(mod, mod.x, mod.y);
+            mod.x = Math.round(pos.x);
+            mod.y = Math.round(pos.y);
+          }
         } else {
-          value = clamp(value, 0, key === 'x' ? STAGE_W - mod.w : STAGE_H - mod.h);
-          mod[key] = Math.round(value);
+          const pos = clampModulePosition(mod, key === 'x' ? value : mod.x, key === 'y' ? value : mod.y);
+          mod.x = Math.round(pos.x);
+          mod.y = Math.round(pos.y);
         }
         this.visualizer.syncOverlay();
         this._syncGeometryFields(mod);
@@ -4826,10 +4839,15 @@ class NeonScopeApp {
       const n = Number(value);
       return Number.isFinite(n) ? clamp(n, min, max) : fallback;
     };
-    if (patch.x !== undefined) mod.x = Math.round(num(patch.x, 0, STAGE_W - mod.w, mod.x));
-    if (patch.y !== undefined) mod.y = Math.round(num(patch.y, 0, STAGE_H - mod.h, mod.y));
-    if (patch.w !== undefined) mod.w = Math.round(num(patch.w, 100, STAGE_W - mod.x, mod.w));
-    if (patch.h !== undefined) mod.h = Math.round(num(patch.h, 60, STAGE_H - mod.y, mod.h));
+    if (patch.x !== undefined || patch.y !== undefined) {
+      const px = patch.x !== undefined ? num(patch.x, -STAGE_W, STAGE_W * 2, mod.x) : mod.x;
+      const py = patch.y !== undefined ? num(patch.y, -STAGE_H, STAGE_H * 2, mod.y) : mod.y;
+      const ppos = clampModulePosition(mod, px, py);
+      mod.x = Math.round(ppos.x);
+      mod.y = Math.round(ppos.y);
+    }
+    if (patch.w !== undefined) mod.w = Math.round(num(patch.w, 100, Math.min(STAGE_W, STAGE_W - mod.x), mod.w));
+    if (patch.h !== undefined) mod.h = Math.round(num(patch.h, 60, Math.min(STAGE_H, STAGE_H - mod.y), mod.h));
     if (patch.opacity !== undefined) mod.opacity = clamp(num(patch.opacity, 0, 1, mod.opacity ?? 1), 0, 1);
     if (patch.bgOpacity !== undefined) mod.bgOpacity = clamp(num(patch.bgOpacity, 0, 1, mod.bgOpacity ?? 1), 0, 1);
     if (patch.chartOpacity !== undefined) mod.chartOpacity = clamp(num(patch.chartOpacity, 0, 1, mod.chartOpacity ?? 1), 0, 1);
@@ -8936,6 +8954,7 @@ class NeonScopeApp {
     this.dom.playBtn.setAttribute('aria-label', playing ? '暂停' : '播放');
     if (playing) {
       this.dom.startOverlay.classList.add('dismissed');
+      this.dom.startOverlay.inert = true;
       this._setEngineStatus('实时分析中', 'ready');
     } else if (state === 'paused' || state === 'stopped') {
       this._setEngineStatus(this.audio.hasAudio ? '引擎就绪' : '等待信号', this.audio.hasAudio ? 'ready' : '');
@@ -8969,6 +8988,7 @@ class NeonScopeApp {
     const ok = await this.audio.play(offset);
     if (!ok) this._toast('音频引擎尚未就绪，请再点一次', 'error');
     this.dom.startOverlay.classList.add('dismissed');
+      this.dom.startOverlay.inert = true;
     this._emitPluginEvent('transport', this._transportSnapshot());
   }
 
@@ -9602,6 +9622,7 @@ class NeonScopeApp {
       this.visualizer.states.clear();
       await this.audio.play(0);
       this.dom.startOverlay.classList.add('dismissed');
+      this.dom.startOverlay.inert = true;
       this._toast(`已载入 ${file.name}`, 'success');
     } catch (err) {
       console.error(err);
@@ -10886,11 +10907,12 @@ class NeonScopeApp {
   _duplicateSelected() {
     const mod = this._selected();
     if (!mod) return;
+    const dupPos = clampModulePosition(mod, mod.x + 28, mod.y + 28);
     const copy = {
       ...mod,
       id: uid(mod.type),
-      x: clamp(mod.x + 28, 0, STAGE_W - mod.w),
-      y: clamp(mod.y + 28, 0, STAGE_H - mod.h),
+      x: dupPos.x,
+      y: dupPos.y,
       title: `${mod.title || MODULE_DEFS[mod.type].code} · COPY`,
     };
     this.state.modules.push(copy);
@@ -12354,6 +12376,7 @@ class NeonScopeApp {
     this.state.exporting = true;
     document.body.classList.add('exporting');
     this.dom.startOverlay.classList.add('dismissed');
+      this.dom.startOverlay.inert = true;
     this.dom.exportSetup.classList.add('hidden');
     this.dom.exportProgress.classList.remove('hidden');
     this.dom.startExportBtn.classList.add('hidden');

@@ -511,6 +511,7 @@ body.exporting .stage-watermark { display: none !important; }
 }
 .start-overlay .start-play { pointer-events: auto; }
 .start-overlay.dismissed { opacity: 0; pointer-events: none; }
+.start-overlay.dismissed * { pointer-events: none !important; }
 .start-kicker { font: 7px var(--mono); letter-spacing: .28em; color: rgba(255,255,255,.46); margin-bottom: 16px; }
 .start-play {
   width: 54px; height: 54px; border-radius: 50%;

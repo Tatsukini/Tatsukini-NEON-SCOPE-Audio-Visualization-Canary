@@ -1,5 +1,5 @@
 ﻿// Copyright (C) 2026 Tatsukini
-import { STAGE_W, STAGE_H, clamp, formatTC, formatShortTime, mixHex, withAlpha, automationValueAt, resolveThemeColors, hexAlpha, isHexColor, MODULE_DEFS } from './core.js';
+import { STAGE_W, STAGE_H, clamp, formatTC, formatShortTime, mixHex, withAlpha, automationValueAt, resolveThemeColors, hexAlpha, isHexColor, MODULE_DEFS, clampModulePosition, moduleVisibleFraction, MODULE_MIN_VISIBLE } from './core.js';
 import { BackgroundRenderer } from './background.js';
 import { drawVisualModule } from './modules.js';
 import { resolveTimeSignature } from './music.js';
@@ -337,8 +337,6 @@ export class Visualizer {
     if (d.mode === 'move') {
       let nx = d.startX + dx;
       let ny = d.startY + dy;
-      nx = clamp(nx, 0, STAGE_W - mod.w);
-      ny = clamp(ny, 0, STAGE_H - mod.h);
       if (snap) {
         const sx = this._snapMoveAxis(nx, mod.w, 'x');
         const sy = this._snapMoveAxis(ny, mod.h, 'y');
@@ -348,6 +346,9 @@ export class Visualizer {
       } else {
         this._hideGuides();
       }
+      const limited = clampModulePosition(mod, nx, ny);
+      nx = limited.x;
+      ny = limited.y;
       mod.x = Math.round(nx);
       mod.y = Math.round(ny);
     } else {
@@ -412,10 +413,9 @@ export class Visualizer {
       if (g.y !== mod.y) y = mod.y + mod.h - maxH;
       h = maxH;
     }
-    x = clamp(x, 0, STAGE_W - w);
-    y = clamp(y, 0, STAGE_H - h);
-    w = Math.min(w, STAGE_W - x);
-    h = Math.min(h, STAGE_H - y);
+    // 允许最多一半移出舞台：只要求可见面积 ≥ 50%；超出这一帧就不改几何（不会把模块拉回舞台内）
+    const probe = { ...mod, x, y, w, h };
+    if (moduleVisibleFraction(probe) < MODULE_MIN_VISIBLE - 1e-6) return;
     mod.x = Math.round(x);
     mod.y = Math.round(y);
     mod.w = Math.round(w);
@@ -521,8 +521,9 @@ export class Visualizer {
     this._needsRedraw = true;
     const mod = this.state.modules.find((m) => m.id === this.state.selectedId);
     if (!mod || !this.state.settings.editing) return false;
-    mod.x = Math.round(clamp(mod.x + dx, 0, STAGE_W - mod.w));
-    mod.y = Math.round(clamp(mod.y + dy, 0, STAGE_H - mod.h));
+    const next = clampModulePosition(mod, mod.x + dx, mod.y + dy);
+    mod.x = Math.round(next.x);
+    mod.y = Math.round(next.y);
     this.updateModuleElement(mod);
     this.callbacks.onGeometry?.(mod);
     this.callbacks.onLayoutCommit?.(mod);
