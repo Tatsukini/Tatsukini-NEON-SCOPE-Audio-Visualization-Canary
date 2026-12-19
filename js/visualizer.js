@@ -100,8 +100,23 @@ export class Visualizer {
       this.canvas.height = height;
       this.ctx.imageSmoothingEnabled = true;
       this.background.resize(width, height);
+      // 导出画幅模板：非 16:9 时把 16:9 舞台居中裁切到目标比例（导出专用，不影响预览）
+      const stageRatio = STAGE_W / STAGE_H;
+      const outRatio = width / height;
+      if (Math.abs(outRatio - stageRatio) > 0.0005) {
+        if (outRatio < stageRatio) {
+          const cw = STAGE_H * outRatio;
+          this.exportCrop = { x: (STAGE_W - cw) / 2, y: 0, w: cw, h: STAGE_H };
+        } else {
+          const ch = STAGE_W / outRatio;
+          this.exportCrop = { x: 0, y: (STAGE_H - ch) / 2, w: STAGE_W, h: ch };
+        }
+      } else {
+        this.exportCrop = null;
+      }
       this._hideGuides();
     } else {
+      this.exportCrop = null;
       this._resize();
     }
   }
@@ -720,7 +735,13 @@ export class Visualizer {
     // 插件钩子：渲染整帧前 / 后（插件只能在这里介入，不改宿主代码）
     this.hookEmit?.('renderer:frame:before', { ctx, w, h, frame, settings: s });
     const palette = this._stagePalette(frame.time);
-    ctx.setTransform(this.canvas.width / w, 0, 0, this.canvas.height / h, 0, 0);
+    const exportCrop = this.exportMode && this.exportCrop ? this.exportCrop : null;
+    if (exportCrop) {
+      const k = this.canvas.width / exportCrop.w;
+      ctx.setTransform(k, 0, 0, k, -exportCrop.x * k, -exportCrop.y * k);
+    } else {
+      ctx.setTransform(this.canvas.width / w, 0, 0, this.canvas.height / h, 0, 0);
+    }
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = '#060309';
     ctx.fillRect(0, 0, w, h);

@@ -670,6 +670,11 @@ export function uiBindingsMixin(ctx) {
           this.exportSettings.range = d.rangeSelect.value;
           this._syncExportUI();
         });
+        d.exportAspectSelect?.addEventListener('change', () => {
+          this.exportSettings.aspect = d.exportAspectSelect.value;
+          this._syncExportUI();
+          this._persist();
+        });
         d.exportAdvancedBtn.addEventListener('click', () => {
           this._toggleExportAdvanced(!this.exportSettings.advancedOpen);
         });

@@ -501,7 +501,7 @@ export function lifecycleMixin(ctx) {
           chromaShakeBorderOn: $('#chromaShakeBorderOn'),
           exportModal: $('#exportModal'), exportSetup: $('#exportSetup'), exportProgress: $('#exportProgress'),
           startExportBtn: $('#startExportBtn'), cancelExportBtn: $('#cancelExportBtn'), qualityGrid: $('#qualityGrid'),
-          fpsSeg: $('#fpsSeg'), formatSeg: $('#formatSeg'), bitrateSelect: $('#bitrateSelect'), rangeSelect: $('#rangeSelect'),
+          fpsSeg: $('#fpsSeg'), formatSeg: $('#formatSeg'), bitrateSelect: $('#bitrateSelect'), rangeSelect: $('#rangeSelect'), exportAspectSelect: $('#exportAspectSelect'),
           exportAdvanced: $('#exportAdvanced'), exportAdvancedBtn: $('#exportAdvancedBtn'), exportAdvancedReset: $('#exportAdvancedReset'),
           exportAdvPager: $('#exportAdvPager'), fakeHiresToggle: $('#fakeHiresToggle'), fakeDolbyToggle: $('#fakeDolbyToggle'),
           bitDepthSelect: $('#bitDepthSelect'), exportWavBtn: $('#exportWavBtn'), exportFlacBtn: $('#exportFlacBtn'), hdrToggle: $('#hdrToggle'),

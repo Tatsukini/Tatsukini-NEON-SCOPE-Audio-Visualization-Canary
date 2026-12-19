@@ -95,6 +95,7 @@ export function exportUiMixin(ctx) {
         es.bitrate = clamp(Math.round(Number(es.bitrate) || 24), 1, 200);
         es.format = EXPORT_CONTAINER_CODECS[es.format] ? es.format : 'mp4';
         es.range = ['full', '10', '30'].includes(String(es.range)) ? String(es.range) : 'full';
+        es.aspect = ['16:9', '9:16', '1:1', '4:5'].includes(String(es.aspect)) ? String(es.aspect) : '16:9';
         if (!this._containerCodecs(es.format).includes(es.codec)) es.codec = this._defaultCodec(es.format);
         const crfOptions = ['auto', '16', '18', '20', '23', '26', '30'];
         if (!crfOptions.includes(String(es.crf))) {
@@ -248,6 +249,7 @@ export function exportUiMixin(ctx) {
         }
         d.bitrateSelect.value = [8, 16, 24, 40].includes(es.bitrate) ? String(es.bitrate) : 'custom';
         d.rangeSelect.value = es.range;
+        if (d.exportAspectSelect) d.exportAspectSelect.value = es.aspect;
         d.exportAdvanced.classList.toggle('hidden', !es.advancedOpen);
         d.exportAdvancedBtn.classList.toggle('active', es.advancedOpen);
         d.exportAdvancedBtn.setAttribute('aria-expanded', es.advancedOpen ? 'true' : 'false');
@@ -315,7 +317,8 @@ export function exportUiMixin(ctx) {
         d.audioBitrateSelect.value = String(es.audioBitrate);
         d.sampleRateSelect.value = String(es.sampleRate);
     
-        d.exportSummaryQuality.textContent = `${q.w} × ${q.h} · ${es.fps} FPS`;
+        const dims = this._exportDimensions();
+        d.exportSummaryQuality.textContent = `${dims.w} × ${dims.h} · ${es.fps} FPS`;
         const duration = this._exportDuration();
         d.exportSummaryDuration.textContent = formatShortTime(duration);
         const bytes = (es.bitrate * 1_000_000 / 8 + es.audioBitrate * 1000 / 8) * duration;
@@ -332,6 +335,7 @@ export function exportUiMixin(ctx) {
         d.exportPresetLabel.textContent = this._exportPresetLabel();
     
         const warning = [];
+        if (es.aspect !== '16:9') warning.push('竖屏 / 方屏模板是居中裁切：舞台仍按 16:9 布局，靠边的模块会被裁掉，请把内容放在中央安全区。');
         if (!direct && !this.state.ffmpegAvailable) {
           warning.push('当前组合需要 FFmpeg 转码，但未检测到 FFmpeg；导出会自动回退为 WebM 直录。');
         }
@@ -354,6 +358,17 @@ export function exportUiMixin(ctx) {
         d.exportWarning.classList.toggle('hidden', warning.length === 0);
       },
 
+    _exportDimensions() {
+        const es = this._normalizeExportSettings();
+        const q = EXPORT_QUALITIES[es.quality] || EXPORT_QUALITIES[1080];
+        switch (es.aspect) {
+            case '9:16': return { w: q.h, h: q.w };
+            case '1:1': return { w: q.h, h: q.h };
+            case '4:5': return { w: Math.round(q.h * 0.8), h: q.h };
+            default: return { w: q.w, h: q.h };
+        }
+    },
+
     _exportDuration() {
         let duration = this.audio.duration || 0;
         if (this.exportSettings.range !== 'full') {
@@ -367,7 +382,7 @@ export function exportUiMixin(ctx) {
         if (this.state.exporting) return;
         if (!this.audio.hasAudio) { this._toast('没有可导出的音频', 'error'); return; }
         this._normalizeExportSettings();
-        const q = EXPORT_QUALITIES[this.exportSettings.quality] || EXPORT_QUALITIES[1080];
+        const dims = this._exportDimensions();
         const duration = this._exportDuration();
         if (duration < 0.5) { this._toast('音频过短，无法导出', 'error'); return; }
         this.state.exporting = true;
@@ -442,8 +457,8 @@ export function exportUiMixin(ctx) {
             exportSampleRate = rateCap;
           }
           result = await this._exporter.start({
-            width: q.w,
-            height: q.h,
+            width: dims.w,
+            height: dims.h,
             fps: this.exportSettings.fps,
             bitrateMbps: this.exportSettings.bitrate,
             format: this.exportSettings.format,
