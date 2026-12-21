@@ -39,6 +39,9 @@
     <EmbeddedResource Include="..\js\*.js">
       <LogicalName>web/js/%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="..\js\app\*.js">
+      <LogicalName>web/js/app/%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
     <EmbeddedResource Include="..\assets\*.jpg">
       <LogicalName>web/assets/%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>

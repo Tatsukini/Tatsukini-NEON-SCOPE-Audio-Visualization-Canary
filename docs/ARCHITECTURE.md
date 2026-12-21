@@ -130,6 +130,13 @@ js/app.js（1.8k 行）── 启动装配
    `js/exporter.js`、`js/app/ui-bindings.js`（一个方法 813 行）、`native/ServerHost.cs`（1.8k 行）。
    这些先把边界标在文档里，动手时同样用“先拆 mixin/子模块、跑回归”的方式推进。
 
+8. **静态资源嵌入（2026-12-22 踩坑）**：桌面 exe 的网页资源来自 `native/NeonScope.csproj` 的 `EmbeddedResource`，
+   `..\js\*.js` **不会递归包含子目录**！当前显式包含 `..\js\*.js` 与 `..\js\app\*.js`。新增 js 子目录（如 `js/plugins/`）或新 mixin 文件时，
+   必须同步加对应的 `<EmbeddedResource Include="..\js\<dir>\*.js"><LogicalName>web/js/<dir>/%(Filename)%(Extension)</LogicalName></EmbeddedResource>`。
+   否则 dev 服务器与 headless 测试全过，但桌面 exe 里 `app.js` 的 `import` 404 → JS 初始化失败 →「我已知晓」按钮无响应、8 秒后报
+   「宿主未在 8 秒内初始化」（2026-12-22 的 1222_02 已修，见 ToDo 38）。
+   **改完 JS 资源结构后，验证必须包含一次真实桌面 exe 启动**，不能只看 headless。
+
 ## 6. 测试与验证（上下文不够时最小可信闭环）
 
 ```
@@ -141,7 +148,11 @@ cd tests; node suite.mjs; node edge.mjs; node features.mjs
 - 期望：suite 22/22、edge 8/8、features 5/5（拆分后 2026-12-20 已跑通）。
 - 构建：`dotnet publish native/NeonScope.csproj -c Release -r win-x64 --self-contained …`
   （C 盘紧张时把 `TEMP`/`NUGET_PACKAGES`/`BaseIntermediateOutputPath`/`BaseOutputPath` 指向其他盘）。
-- 打包前改 `js/core.js` 的 `APP_BUILD`。版本命名：`V0.1.4_Alpha_Canary_MMDD_n`。
+- 打包前改 `js/core.js` 的 `APP_BUILD`。版本命名：`V0.1.4_Alpha_Canary_MMDD_n`（MMDD 是**打包当天**日期，例如 12-22 → 1222_01）。
+- 桌面启动自检：`dist\NEON-SCOPE.exe` 启动后应显示 Alpha 提示并能点「我已知晓」；若看到「宿主未在 8 秒内初始化」，
+  优先检查是否有 JS/资源未嵌入（见规则 8）或插件启动报错。
+- 自动化注意：若 `dist\NEON-SCOPE.exe` 在 `HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers` 有 `RUNASADMIN` 兼容性标记，
+  它会以管理员运行，CUA 低权限辅助进程只能截图、不能点击/读树（UIPI）；物理鼠标点击不受影响。不是代码问题。
 - 备份在 `E:\DSH_TEMP`（原 X 盘不可用时）；`Desktop\__Temp__\NeonScope_To_Do` 是 ToDo 工作区。
 
 ## 7. 拆分后自检（2026-12-20）
