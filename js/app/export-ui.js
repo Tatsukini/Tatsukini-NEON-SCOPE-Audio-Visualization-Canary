@@ -94,8 +94,11 @@ export function exportUiMixin(ctx) {
         es.fps = clamp(Math.round(Number(es.fps) || 60), 1, 240);
         es.bitrate = clamp(Math.round(Number(es.bitrate) || 24), 1, 200);
         es.format = EXPORT_CONTAINER_CODECS[es.format] ? es.format : 'mp4';
-        es.range = ['full', '10', '30'].includes(String(es.range)) ? String(es.range) : 'full';
+        es.range = ['full', '10', '30', 'custom'].includes(String(es.range)) ? String(es.range) : 'full';
         es.aspect = ['16:9', '9:16', '1:1', '4:5'].includes(String(es.aspect)) ? String(es.aspect) : '16:9';
+        es.rangeStart = clamp(Number(es.rangeStart) || 0, 0, 86400);
+        es.rangeEnd = clamp(Number(es.rangeEnd) || 0, 0, 86400);
+        es.batchSegments = typeof es.batchSegments === 'string' ? es.batchSegments.slice(0, 4000) : '';
         if (!this._containerCodecs(es.format).includes(es.codec)) es.codec = this._defaultCodec(es.format);
         const crfOptions = ['auto', '16', '18', '20', '23', '26', '30'];
         if (!crfOptions.includes(String(es.crf))) {
@@ -250,6 +253,9 @@ export function exportUiMixin(ctx) {
         d.bitrateSelect.value = [8, 16, 24, 40].includes(es.bitrate) ? String(es.bitrate) : 'custom';
         d.rangeSelect.value = es.range;
         if (d.exportAspectSelect) d.exportAspectSelect.value = es.aspect;
+        if (d.exportRangeStart) d.exportRangeStart.value = String(es.rangeStart || 0);
+        if (d.exportRangeEnd) d.exportRangeEnd.value = es.rangeEnd ? String(es.rangeEnd) : '';
+        if (d.exportBatchSegments) d.exportBatchSegments.value = es.batchSegments || '';
         d.exportAdvanced.classList.toggle('hidden', !es.advancedOpen);
         d.exportAdvancedBtn.classList.toggle('active', es.advancedOpen);
         d.exportAdvancedBtn.setAttribute('aria-expanded', es.advancedOpen ? 'true' : 'false');
@@ -369,13 +375,49 @@ export function exportUiMixin(ctx) {
         }
     },
 
+    _exportSegments() {
+        const es = this.exportSettings;
+        const total = Math.max(0, Number(this.audio.duration) || 0);
+        if (!total) return [];
+        const makeSeg = (a, b) => {
+            const start = clamp(Number(a) || 0, 0, total);
+            const end = clamp(Number(b) || 0, 0, total);
+            if (!(end - start > 0.05)) return null;
+            return { start: Math.round(start * 100) / 100, end: Math.round(end * 100) / 100, duration: Math.round((end - start) * 100) / 100 };
+        };
+        const batch = String(es.batchSegments || '').split(/[;；\n]+/).map((x) => x.trim()).filter(Boolean);
+        if (batch.length) {
+            const out = [];
+            for (const line of batch.slice(0, 40)) {
+                const m = line.match(/^(\d+(?:\.\d+)?)\s*(?:-|~|～|至|到|,|，)\s*(\d+(?:\.\d+)?)$/);
+                if (!m) continue;
+                const seg = makeSeg(m[1], m[2]);
+                if (seg) out.push(seg);
+            }
+            return out;
+        }
+        if (es.range === 'custom') {
+            const seg = makeSeg(es.rangeStart, es.rangeEnd || total);
+            return seg ? [seg] : [];
+        }
+        if (es.range === 'full') {
+            const seg = makeSeg(0, total);
+            return seg ? [seg] : [];
+        }
+        const seg = makeSeg(0, Math.min(total, Number(es.range) || total));
+        return seg ? [seg] : [];
+    },
+
     _exportDuration() {
+        const segs = this._exportSegments();
+        if (segs.length) return segs.reduce((sum, seg) => sum + seg.duration, 0);
+        if (this.exportSettings.range === 'custom') return 0;
         let duration = this.audio.duration || 0;
         if (this.exportSettings.range !== 'full') {
-          duration = Math.min(duration, Number(this.exportSettings.range) || duration);
+            duration = Math.min(duration, Number(this.exportSettings.range) || duration);
         }
         return Math.max(0, duration);
-      },
+    },
 
     async _startExport() {
         // 导出日志窗口改为手动打开：导出过程不弹任何窗口
@@ -383,8 +425,12 @@ export function exportUiMixin(ctx) {
         if (!this.audio.hasAudio) { this._toast('没有可导出的音频', 'error'); return; }
         this._normalizeExportSettings();
         const dims = this._exportDimensions();
-        const duration = this._exportDuration();
-        if (duration < 0.5) { this._toast('音频过短，无法导出', 'error'); return; }
+        const segments = this._exportSegments();
+        const duration = segments.reduce((sum, seg) => sum + seg.duration, 0);
+        if (!segments.length || duration < 0.5) {
+            this._toast('没有有效的导出片段：请检查开始 / 结束时间（结束需大于开始）', 'error', 5200);
+            return;
+        }
         this.state.exporting = true;
         document.body.classList.add('exporting');
         this.dom.startOverlay.classList.add('dismissed');
@@ -445,48 +491,70 @@ export function exportUiMixin(ctx) {
         });
     
         let result = null;
+        let completed = 0;
+        let cancelled = false;
         try {
-          // AAC / Opus 有采样率上限，超出时明确告知而不是让 FFmpeg 报错。
-          // 伪 Hi-Res 勾选时强制 96 kHz 升采样。
-          let exportSampleRate = this.exportSettings.fakeHires
-            ? Math.max(96000, this.exportSettings.sampleRate)
-            : this.exportSettings.sampleRate;
-          const rateCap = this.exportSettings.audioCodec === 'opus' ? 48000 : 96000;
-          if (exportSampleRate > rateCap) {
-            this._toast(`${this.exportSettings.audioCodec === 'opus' ? 'Opus' : 'AAC'} 最高支持 ${Math.round(rateCap / 1000)} kHz，本次按 ${Math.round(rateCap / 1000)} kHz 导出`, 'info', 5200);
-            exportSampleRate = rateCap;
-          }
-          result = await this._exporter.start({
-            width: dims.w,
-            height: dims.h,
-            fps: this.exportSettings.fps,
-            bitrateMbps: this.exportSettings.bitrate,
-            format: this.exportSettings.format,
-            range: this.exportSettings.range,
-            filename,
-            codec: this.exportSettings.codec,
-            encoder: this.exportSettings.encoder,
-            crf: this.exportSettings.crf,
-            preset: this.exportSettings.preset,
-            audioCodec: this.exportSettings.audioCodec,
-            audioBitrate: this.exportSettings.audioBitrate,
-            sampleRate: exportSampleRate,
-            channels: this.exportSettings.fakeDolby ? 6 : 2,
-            hdr: this.exportSettings.hdr === true,
-            exposure: 1.85,
-            gop: this.exportSettings.gop,
-            ffmpegAvailable: !!this.state.ffmpegAvailable,
-            audioSource: this.audioAsset?.bytes?.byteLength
-              ? { bytes: this.audioAsset.bytes, type: this.audioAsset.type || 'audio/mpeg' }
-              : null,
-          });
-          if (result?.cancelled) {
-            this._toast('已取消导出');
-          } else if (result?.blob) {
-            downloadBlob(result.blob, result.filename);
-            const note = result.note ? ` · ${result.note}` : '';
-            this._toast(`导出完成 · ${result.filename}${note}`, 'success', result.note ? 9000 : 5200);
-          }
+            // AAC / Opus 有采样率上限，超出时明确告知而不是让 FFmpeg 报错。
+            // 伪 Hi-Res 勾选时强制 96 kHz 升采样。
+            let exportSampleRate = this.exportSettings.fakeHires
+                ? Math.max(96000, this.exportSettings.sampleRate)
+                : this.exportSettings.sampleRate;
+            const rateCap = this.exportSettings.audioCodec === 'opus' ? 48000 : 96000;
+            if (exportSampleRate > rateCap) {
+                this._toast(`${this.exportSettings.audioCodec === 'opus' ? 'Opus' : 'AAC'} 最高支持 ${Math.round(rateCap / 1000)} kHz，本次按 ${Math.round(rateCap / 1000)} kHz 导出`, 'error', 5200);
+                exportSampleRate = rateCap;
+            }
+            const multi = segments.length > 1;
+            for (let segIndex = 0; segIndex < segments.length; segIndex += 1) {
+                const seg = segments[segIndex];
+                const segFilename = multi ? `${filename}-p${String(segIndex + 1).padStart(2, '0')}` : filename;
+                this.dom.progressTitle.textContent = multi ? `正在导出片段 ${segIndex + 1} / ${segments.length}…` : '正在初始化渲染管线…';
+                this.dom.progressHint.textContent = multi
+                    ? `片段 ${formatShortTime(seg.start)} – ${formatShortTime(seg.end)} · 结束后继续下一段`
+                    : '请保持此标签页处于前台，录制期间请勿切换窗口。';
+                this._logMirrorCount = 0;
+                result = await this._exporter.start({
+                    width: dims.w,
+                    height: dims.h,
+                    fps: this.exportSettings.fps,
+                    bitrateMbps: this.exportSettings.bitrate,
+                    format: this.exportSettings.format,
+                    range: seg.duration,
+                    startAt: seg.start,
+                    filename: segFilename,
+                    codec: this.exportSettings.codec,
+                    encoder: this.exportSettings.encoder,
+                    crf: this.exportSettings.crf,
+                    preset: this.exportSettings.preset,
+                    audioCodec: this.exportSettings.audioCodec,
+                    audioBitrate: this.exportSettings.audioBitrate,
+                    sampleRate: exportSampleRate,
+                    channels: this.exportSettings.fakeDolby ? 6 : 2,
+                    hdr: this.exportSettings.hdr === true,
+                    exposure: 1.85,
+                    gop: this.exportSettings.gop,
+                    ffmpegAvailable: !!this.state.ffmpegAvailable,
+                    audioSource: this.audioAsset?.bytes?.byteLength
+                        ? { bytes: this.audioAsset.bytes, type: this.audioAsset.type || 'audio/mpeg' }
+                        : null,
+                });
+                if (result?.cancelled) { cancelled = true; break; }
+                if (result?.blob) {
+                    downloadBlob(result.blob, result.filename);
+                    completed += 1;
+                    if (multi) this._toast(`片段 ${segIndex + 1}/${segments.length} 已完成 · ${result.filename}`, 'success', 3600);
+                }
+            }
+            if (cancelled) {
+                this._toast('已取消导出');
+            } else if (completed > 0) {
+                if (multi) {
+                    this._toast(`导出完成 · ${completed} 个片段`, 'success', 6500);
+                } else {
+                    const note = result?.note ? ` · ${result.note}` : '';
+                    this._toast(`导出完成 · ${result.filename}${note}`, 'success', result?.note ? 9000 : 5200);
+                }
+            }
         } catch (err) {
           console.error(err);
           this._toast(`导出失败：${err.message}`, 'error', 6000);

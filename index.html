@@ -552,6 +552,7 @@
               <option value="full">完整曲目</option>
               <option value="10">前 10 秒</option>
               <option value="30">前 30 秒</option>
+              <option value="custom">自定义片段（高级设置）</option>
             </select>
           </div>
         </div>
@@ -630,9 +631,26 @@
                 <option value="4:5">4:5 竖版 · 居中裁切</option>
               </select>
             </label>
+            <label class="export-adv-field">
+              <span>片段起点 <em>START · 秒</em></span>
+              <input id="exportRangeStart" type="number" min="0" step="0.1" value="0" />
+            </label>
+            <label class="export-adv-field">
+              <span>片段终点 <em>END · 秒</em></span>
+              <input id="exportRangeEnd" type="number" min="0" step="0.1" placeholder="自动" />
+            </label>
+            <label class="export-adv-field">
+              <span>批量片段 <em>分号分隔 · 开始-结束 秒</em></span>
+              <input id="exportBatchSegments" type="text" placeholder="如 12.5-32; 45-78.2" autocomplete="off" />
+            </label>
           </div>
-          <div class="export-adv-toggles"><label class="check-row"><input type="checkbox" id="hdrToggle" /><span>HDR10 导出（HEVC 10 bit · PQ · MKV）</span></label></div>
+          <div class="export-adv-toggles">
+            <button type="button" class="mini-action" id="exportRangeFromCue">用所选动画时段</button>
+            <button type="button" class="mini-action" id="exportRangeStartHere">起点 = 播放头</button>
+            <button type="button" class="mini-action" id="exportRangeEndHere">终点 = 播放头</button>
+            <label class="check-row"><input type="checkbox" id="hdrToggle" /><span>HDR10 导出（HEVC 10 bit · PQ · MKV）</span></label></div>
           <p class="export-adv-note">画幅模板：9:16 / 1:1 / 4:5 会把 16:9 舞台内容居中裁切到目标比例（舞台布局不变），靠边的模块会被裁掉，请把内容放在中央安全区。</p>
+          <p class="export-adv-note">片段导出：在「导出范围」选「自定义片段」后填起点 / 终点（秒），或用播放头 / 时间轴所选动画时段一键带入；「批量片段」用分号分隔多段（如 12.5-32; 45-78.2），填写后优先按多段依次导出，文件名追加 -p01、-p02…。</p>
           <p class="export-adv-note">HDR10 走独立管线：逐帧 PQ 编码 + 原生 FFmpeg 编 10 bit HEVC，写入 BT.2020 / SMPTE ST 2084 与静态元数据。画面源仍是 SDR 合成，做的是线性化 + 曝光扩展，亮度信息有限但不影响容器与元数据是标准 HDR10。</p>
           <p class="export-adv-note" id="encoderHint">硬件编码需要 FFmpeg 支持对应显卡（NVENC / AMF / QSV），不可用时会自动回退软件编码；VP8/VP9 仅支持软件编码。</p>
           <p class="export-adv-note">CRF 为「自动」且编码器为「自动」时优先使用浏览器直录；指定 CRF、容器或编码器时，会调用本机 FFmpeg 转码（需已安装 FFmpeg）。</p>

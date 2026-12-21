@@ -447,7 +447,7 @@ export class VideoExporter {
   }
   async start({
     width = 1920, height = 1080, fps = 60,
-    bitrateMbps = 24, format = 'webm', range = 'full',
+    bitrateMbps = 24, format = 'webm', range = 'full', startAt = 0,
     filename = 'neon-scope',
     codec = 'h264', crf = 'auto', preset = 'medium',
     audioCodec = 'aac', audioBitrate = 192, sampleRate = 48000, gop = 2, channels = 2,
@@ -479,9 +479,12 @@ export class VideoExporter {
     const crfValue = autoCrf ? null : Math.round(Number(crf));
 
     const fullDuration = this.engine.duration;
+    const startSec = Math.max(0, Math.min(Number(startAt) || 0, Math.max(0, fullDuration - 0.05)));
     let duration = fullDuration;
-    if (range !== 'full') duration = Math.min(fullDuration, Number(range) || fullDuration);
+    if (range !== 'full') duration = Math.min(duration, Number(range) || fullDuration);
     duration = Math.max(1, duration);
+    duration = Math.min(duration, Math.max(0.05, fullDuration - startSec));
+    if (startSec > 0.001) this._log(`[render] 导出片段：从 ${startSec.toFixed(2)}s 开始，时长 ${duration.toFixed(2)}s`);
 
     // Real-time capture is limited by the display refresh and by how long a
     // frame takes to render at export resolution. Measure the actual render
@@ -627,7 +630,7 @@ export class VideoExporter {
     this._log(`[record] MediaRecorder 启动 · ${mime} · ${bitrateMbps} Mbps`);
     this.onProgress({ phase: 'recording', percent: 0, time: 0, duration, message: '正在录制画布与音频…' });
     recorder.start(1000);
-    await this.engine.play(0);
+    await this.engine.play(startSec);
 
     const startedWall = performance.now();
     const frameBase = Number(this.visualizer.frameCount) || 0;
@@ -668,7 +671,7 @@ export class VideoExporter {
         } else {
           hiddenSince = 0;
         }
-        const t = Math.min(this.engine.getTime(), duration);
+        const t = Math.min(Math.max(0, this.engine.getTime() - startSec), duration);
         lastTime = t;
         const percent = Math.min(0.92, (t / duration) * 0.92);
         this.onProgress({

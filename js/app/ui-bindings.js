@@ -668,7 +668,56 @@ export function uiBindingsMixin(ctx) {
         });
         d.rangeSelect.addEventListener('change', () => {
           this.exportSettings.range = d.rangeSelect.value;
+          if (d.rangeSelect.value === 'custom') {
+            this.exportSettings.advancedOpen = true;
+            this.exportSettings.advPage = 1;
+          }
           this._syncExportUI();
+          this._persist();
+        });
+        d.exportRangeStart?.addEventListener('change', () => {
+          this.exportSettings.rangeStart = clamp(Number(d.exportRangeStart.value) || 0, 0, 86400);
+          this.exportSettings.range = 'custom';
+          this._syncExportUI();
+          this._persist();
+        });
+        d.exportRangeEnd?.addEventListener('change', () => {
+          this.exportSettings.rangeEnd = clamp(Number(d.exportRangeEnd.value) || 0, 0, 86400);
+          this.exportSettings.range = 'custom';
+          this._syncExportUI();
+          this._persist();
+        });
+        d.exportBatchSegments?.addEventListener('change', () => {
+          this.exportSettings.batchSegments = d.exportBatchSegments.value || '';
+          this._syncExportUI();
+          this._persist();
+        });
+        d.exportRangeStartHere?.addEventListener('click', () => {
+          this.exportSettings.rangeStart = Math.round((Number(this.audio.currentTime) || 0) * 100) / 100;
+          this.exportSettings.range = 'custom';
+          this.exportSettings.advPage = 1;
+          this._syncExportUI();
+          this._persist();
+        });
+        d.exportRangeEndHere?.addEventListener('click', () => {
+          this.exportSettings.rangeEnd = Math.round((Number(this.audio.currentTime) || 0) * 100) / 100;
+          this.exportSettings.range = 'custom';
+          this.exportSettings.advPage = 1;
+          this._syncExportUI();
+          this._persist();
+        });
+        d.exportRangeFromCue?.addEventListener('click', () => {
+          const cue = this._selectedTimelineCue();
+          if (!cue) { this._toast('请先在时间轴选中一个动画动作', 'error', 3600); return; }
+          const start = Number(cue.time) || 0;
+          const end = start + (Number(cue.duration) || 0);
+          this.exportSettings.rangeStart = Math.round(start * 100) / 100;
+          this.exportSettings.rangeEnd = Math.round(end * 100) / 100;
+          this.exportSettings.range = 'custom';
+          this.exportSettings.advPage = 1;
+          this._syncExportUI();
+          this._persist();
+          this._toast(`已带入所选动画时段 ${formatShortTime(start)} – ${formatShortTime(end)}`, 'success', 3200);
         });
         d.exportAspectSelect?.addEventListener('change', () => {
           this.exportSettings.aspect = d.exportAspectSelect.value;
@@ -716,6 +765,7 @@ export function uiBindingsMixin(ctx) {
           const es = this.exportSettings;
           Object.assign(es, {
             fps: 60, bitrate: 24, encoder: 'auto', crf: 'auto', preset: 'medium', gop: 2,
+            aspect: '16:9', rangeStart: 0, rangeEnd: 0, batchSegments: '',
             codec: this._defaultCodec(es.format),
             audioCodec: this._containerAudio(es.format)[0],
             audioBitrate: 192, sampleRate: 48000, fakeHires: false, fakeDolby: false, advPage: 1,
