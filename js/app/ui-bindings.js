@@ -116,6 +116,13 @@ export function uiBindingsMixin(ctx) {
           this.state.settings.themeChartFollow = d.themeChartFollow.value;
           this._applyThemePalette({ silent: true });
         });
+        d.coverPaletteBtn?.addEventListener('click', () => {
+          this._applyCoverPalette().catch((err) => this._toast(`封面取色失败：${err?.message || err}`, 'error', 5200));
+        });
+        d.coverPalettePreview?.addEventListener('click', (e) => {
+          const sw = e.target.closest('[data-cover-color]');
+          if (sw) this._setThemeColor('themeChart', sw.dataset.coverColor);
+        });
         d.bgColorPickBtn.addEventListener('click', () => this._openColorPicker('background'));
         d.openShortcutsBtn.addEventListener('click', () => this._openShortcuts());
         d.openShortcutsBtn2.addEventListener('click', () => this._openShortcuts());

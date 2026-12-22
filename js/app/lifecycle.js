@@ -385,6 +385,7 @@ export function lifecycleMixin(ctx) {
           moduleMenu: $('#moduleMenu'),
           accentPickBtn: $('#accentPickBtn'), accentSwatch: $('#accentSwatch'), accentValue: $('#accentValue'),
           themeBg: $('#themeBg'), themeWindow: $('#themeWindow'), themeText: $('#themeText'), themeChart: $('#themeChart'),
+          coverPaletteBtn: $('#coverPaletteBtn'), coverPalettePreview: $('#coverPalettePreview'),
           themeChartFollow: $('#themeChartFollow'),
           glow: $('#glow'), glowOut: $('#glowOut'),
           bgMode: $('#bgMode'), bgPreviewCanvas: $('#bgPreviewCanvas'),

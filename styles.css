@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   --accent: #ff4f8b;
   --accent-rgb: 255, 79, 139;
   --accent-solid: #ff4f8b;
@@ -965,6 +965,15 @@ body[data-ui-theme="catbot"] .autosave-track { background: rgba(36,29,60,.1); }
 }
 .theme-presets button:hover { color: #e3d1da; border-color: rgba(255,255,255,.18); background: rgba(255,255,255,.05); }
 .theme-presets i { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 8px currentColor; }
+.cover-palette-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 6px; }
+.cover-palette-swatches { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-height: 24px; }
+.cover-palette-swatches button {
+  width: 22px; height: 22px; padding: 0; border-radius: 50%; cursor: pointer;
+  border: 1px solid rgba(255,255,255,.26); box-shadow: 0 0 8px rgba(0,0,0,.35);
+  transition: transform .12s ease, border-color .12s ease;
+}
+.cover-palette-swatches button:hover { transform: scale(1.14); border-color: #fff; }
+.cover-palette-empty { font: 7px var(--mono); letter-spacing: .08em; color: var(--dim); }
 .color-well-swatch {
   width: 34px; height: 34px; flex: 0 0 34px; border-radius: 6px;
   border: 1px solid rgba(255,255,255,.18);

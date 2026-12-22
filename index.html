@@ -842,12 +842,17 @@
                   <option value="bg">跟随背景色</option>
                   <option value="primary">跟随窗口颜色</option>
                   <option value="accent">跟随字符颜色</option>
-                </select>
-              </label>
-            </div>
-            <div class="field-row">
-              <label class="field-label">光晕强度 <output id="glowOut">45%</output></label>
-              <input id="glow" type="range" min="0" max="100" value="45" />
+</select>
+</label>
+</div>
+<div class="cover-palette-row">
+<button type="button" class="mini-action" id="coverPaletteBtn">从封面取色</button>
+<div class="cover-palette-swatches" id="coverPalettePreview"><span class="cover-palette-empty">COVER → PALETTE</span></div>
+</div>
+<p class="section-help">从「歌曲信息」里选中的封面提取 5 个主色，一键写入四色主题（图表色取主色；跟随全局主色的模块会一起变色）。点色块可单独把该色设为图表 / 强调色。</p>
+<div class="field-row">
+<label class="field-label">光晕强度 <output id="glowOut">45%</output></label>
+<input id="glow" type="range" min="0" max="100" value="45" />
             </div>
             <div class="settings-subhead"><span>默认字体</span><em>UI FONT</em></div>
             <div class="ui-font-row">
@@ -1727,5 +1732,4 @@
   <script type="module" src="js/app.js"></script>
 </body>
 </html>
-
 

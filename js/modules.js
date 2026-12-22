@@ -2566,6 +2566,335 @@ function drawPeakSpectrum(ctx, mod, body, frame, st, env) {
   ctx.fillText(`${Math.round(frame.centroid || 0)} Hz`, x + w, y + h + 8);
 }
 
+// ── A1 高级频谱 PRO SPECTRUM ────────────────────────────────────────────────
+// ANSI 1/3、1/6 倍频程中心频率；log / Mel / Bark 刻度用归一化 [0,1] 位置映射。
+const PRO_FMIN = 24;
+const PRO_FMAX = 20000;
+const PRO_THIRD_CENTERS = [25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000];
+const PRO_SIXTH_CENTERS = (() => { const out = []; for (let k = -33; k <= 25; k++) out.push(1000 * Math.pow(2, k / 6)); return out; })();
+
+function proHzToMel(f) { return 2595 * Math.log10(1 + Math.max(0, f) / 700); }
+function proMelToHz(m) { return 700 * (Math.pow(10, m / 2595) - 1); }
+function proHzToBark(f) { return 13 * Math.atan(0.00076 * f) + 3.5 * Math.atan(Math.pow(f / 7500, 2)); }
+function proBarkToHz(b) {
+  let lo = 0, hi = 24000;
+  for (let i = 0; i < 26; i++) {
+    const mid = (lo + hi) / 2;
+    if (proHzToBark(mid) < b) lo = mid; else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+function proScale(scale) {
+  if (scale === 'mel') {
+    const a = proHzToMel(PRO_FMIN), b = proHzToMel(PRO_FMAX);
+    return {
+      to: (f) => clamp((proHzToMel(f) - a) / (b - a), -0.02, 1.02),
+      from: (t) => proMelToHz(a + clamp(t, 0, 1) * (b - a)),
+    };
+  }
+  if (scale === 'bark') {
+    const a = proHzToBark(PRO_FMIN), b = proHzToBark(PRO_FMAX);
+    return {
+      to: (f) => clamp((proHzToBark(f) - a) / (b - a), -0.02, 1.02),
+      from: (t) => proBarkToHz(a + clamp(t, 0, 1) * (b - a)),
+    };
+  }
+  const a = Math.log(PRO_FMIN), b = Math.log(PRO_FMAX);
+  return {
+    to: (f) => clamp((Math.log(Math.max(1, f)) - a) / (b - a), -0.02, 1.02),
+    from: (t) => Math.exp(a + clamp(t, 0, 1) * (b - a)),
+  };
+}
+
+function proRangeValue(frame, f0, f1) {
+  const binHz = frame.sampleRate / Math.max(2, frame.binCount * 2);
+  const b0 = clamp(Math.floor(f0 / binHz), 1, frame.binCount - 1);
+  const b1 = clamp(Math.ceil(f1 / binHz), b0 + 1, frame.binCount - 1);
+  let sum = 0, n = 0, peak = 0;
+  for (let b = b0; b <= b1; b++) {
+    const v = frame.freq[b] || 0;
+    sum += v; n += 1;
+    if (v > peak) peak = v;
+  }
+  return clamp((n ? sum / n : 0) * 0.65 + peak * 0.35, 0, 1);
+}
+
+function drawProSpectrum(ctx, mod, body, frame, st, env) {
+  const accent = body.accent;
+  const p = 10;
+  const x = body.x + p, y = body.y + p + 1;
+  const w = body.w - p * 2, h = body.h - p * 2 - 16;
+  const styleOpt = modOpt(mod, 'proStyle', 'bars');
+  const style = ['bars', 'led', 'lumi', 'outline'].includes(styleOpt) ? styleOpt : 'bars';
+  const octave = modOpt(mod, 'proOctave', 'off');
+  const scaleOpt = modOpt(mod, 'proScale', 'log');
+  const scaleKey = ['log', 'mel', 'bark'].includes(scaleOpt) ? scaleOpt : 'log';
+  const sc = proScale(scaleKey);
+  let bands = [];
+  if (octave === 'third' || octave === 'sixth') {
+    const centers = octave === 'third' ? PRO_THIRD_CENTERS : PRO_SIXTH_CENTERS;
+    const half = Math.pow(2, 1 / (2 * (octave === 'third' ? 3 : 6)));
+    for (const c of centers) {
+      const f0 = Math.max(PRO_FMIN, c / half), f1 = Math.min(PRO_FMAX, c * half);
+      const t0 = sc.to(f0), t1 = sc.to(f1);
+      if (t1 - t0 < 0.002) continue;
+      bands.push({ t0, t1, f0, f1 });
+    }
+  } else {
+    const n = clamp(Number(modOpt(mod, 'proBands', '32')) || 32, 16, 96);
+    for (let i = 0; i < n; i++) {
+      const t0 = i / n, t1 = (i + 1) / n;
+      bands.push({ t0, t1, f0: sc.from(t0), f1: sc.from(t1) });
+    }
+  }
+  bands = bands.filter((b) => b.t1 <= 1.045 && b.t0 >= -0.045);
+  const n = bands.length;
+  if (!n) return;
+  if (!st.values || st.values.length !== n) {
+    st.values = new Float32Array(n);
+    st.peaks = new Float32Array(n);
+  }
+  const floorY = y + h;
+  const sens = clamp(env.settings.sensitivity / 100, 0.5, 2);
+  const tilt = clamp(modNum(mod, 'proTilt', 35, 0, 100) / 100, 0, 1);
+  const smooth = clamp(modNum(mod, 'proSmooth', 45, 0, 100) / 100, 0, 0.94);
+  const showPeak = modOpt(mod, 'proPeak', true);
+  const showGrid = modOpt(mod, 'proGrid', true);
+  const bwFor = (t) => Math.max(1.2, (t.t1 - t.t0) * w);
+
+  if (showGrid) {
+    const ticks = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
+    mono(ctx, 5.5, '400');
+    ctx.textBaseline = 'top';
+    for (const hz of ticks) {
+      const tx = sc.to(hz);
+      if (tx < -0.01 || tx > 1.01) continue;
+      const gx = Math.round(x + tx * w) + 0.5;
+      ctx.strokeStyle = hz === 1000 ? 'rgba(255,255,255,.15)' : 'rgba(255,255,255,.055)';
+      ctx.lineWidth = 0.7;
+      ctx.beginPath(); ctx.moveTo(gx, y); ctx.lineTo(gx, floorY); ctx.stroke();
+      if (hz === 50 || hz === 200 || hz === 1000 || hz === 5000 || hz === 20000) {
+        ctx.fillStyle = 'rgba(255,255,255,.27)';
+        ctx.textAlign = hz === 20 ? 'left' : (hz === 20000 ? 'right' : 'center');
+        ctx.fillText(hz >= 1000 ? `${hz / 1000}k` : String(hz), gx, floorY + 4);
+      }
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = 0.7;
+    ctx.beginPath(); ctx.moveTo(x, floorY + 0.5); ctx.lineTo(x + w, floorY + 0.5); ctx.stroke();
+  }
+
+  for (let i = 0; i < n; i++) {
+    const t = bands[i];
+    let v = proRangeValue(frame, t.f0, t.f1) * 1.16 * sens;
+    v = clamp(v * (1 - tilt * (i / Math.max(1, n - 1)) * 0.55), 0, 1);
+    st.values[i] = st.values[i] * smooth + v * (1 - smooth);
+    if (st.values[i] > st.peaks[i]) st.peaks[i] = st.values[i];
+    else st.peaks[i] = Math.max(0, st.peaks[i] - 0.0024);
+  }
+
+  if (style === 'led') {
+    const rows = Math.max(8, Math.floor(h / 7));
+    const rowH = h / rows;
+    for (let i = 0; i < n; i++) {
+      const t = bands[i];
+      const bw = Math.max(1.4, bwFor(t) * 0.78);
+      const bx = x + t.t0 * w + (bwFor(t) - bw) / 2;
+      const lit = Math.round(clamp(st.values[i], 0, 1) * rows);
+      for (let r = 0; r < lit; r++) {
+        const frac = (r + 1) / rows;
+        ctx.fillStyle = mixHex(accent, '#ffffff', 0.12 + frac * 0.22);
+        ctx.globalAlpha = 0.38 + frac * 0.62;
+        ctx.fillRect(bx, floorY - (r + 1) * rowH + rowH * 0.18, bw, Math.max(1.2, rowH * 0.62));
+      }
+      ctx.globalAlpha = 1;
+      if (showPeak && st.peaks[i] > 0.02) {
+        ctx.fillStyle = 'rgba(255,242,248,.78)';
+        ctx.fillRect(bx, floorY - st.peaks[i] * h - 2, bw, 1.6);
+      }
+    }
+  } else if (style === 'outline') {
+    for (let i = 0; i < n; i++) {
+      const t = bands[i];
+      const bw = Math.max(1.4, bwFor(t) * 0.8);
+      const bx = x + t.t0 * w + (bwFor(t) - bw) / 2;
+      const bh = Math.max(1, st.values[i] * (h - 2));
+      ctx.fillStyle = rgba(accent, 0.08);
+      ctx.fillRect(bx, floorY - bh, bw, bh);
+      ctx.strokeStyle = rgba(accent, 0.45 + st.values[i] * 0.5);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx + 0.5, floorY - bh + 0.5, Math.max(1, bw - 1), Math.max(1, bh - 1));
+      if (showPeak && st.peaks[i] > 0.02) {
+        ctx.fillStyle = 'rgba(255,244,249,.8)';
+        ctx.fillRect(bx, floorY - st.peaks[i] * (h - 2) - 2, bw, 1.4);
+      }
+    }
+  } else {
+    const lumi = style === 'lumi';
+    for (let i = 0; i < n; i++) {
+      const t = bands[i];
+      const bw = lumi ? Math.max(1.8, bwFor(t) * 0.92) : Math.max(1.2, bwFor(t) * 0.8);
+      const bx = x + t.t0 * w + (bwFor(t) - bw) / 2;
+      const v = st.values[i];
+      const bh = Math.pow(v, 1.15) * (h - 2);
+      if (v > 0.38 || lumi) {
+        const g = ctx.createLinearGradient(0, floorY - Math.max(bh, 2), 0, floorY);
+        if (lumi) {
+          g.addColorStop(0, mixHex(accent, '#ffffff', 0.58));
+          g.addColorStop(0.3, accent);
+          g.addColorStop(1, rgba(accent, 0.06));
+        } else {
+          g.addColorStop(0, lighten(accent, 0.55));
+          g.addColorStop(0.35, accent);
+          g.addColorStop(1, rgba(accent, 0.35));
+        }
+        ctx.fillStyle = g;
+      } else {
+        ctx.fillStyle = rgba(accent, 0.42);
+      }
+      ctx.fillRect(bx, floorY - Math.max(1, bh), bw, Math.max(1, bh));
+      if (showPeak && st.peaks[i] > 0.02) {
+        ctx.fillStyle = 'rgba(255,242,248,.68)';
+        ctx.fillRect(bx, floorY - st.peaks[i] * (h - 2) - 2, bw, 1.5);
+      }
+    }
+  }
+
+  mono(ctx, 5.5, '500');
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = rgba(accent, 0.82);
+  const modeLabel = octave === 'third' ? '1/3 OCT · ANSI' : octave === 'sixth' ? '1/6 OCT · ANSI' : `${n} BANDS`;
+  ctx.fillText(`PRO SPECTRUM · ${modeLabel} · ${scaleKey.toUpperCase()}`, x, y - 1);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(255,255,255,.32)';
+  ctx.fillText(`${Math.round(frame.centroid || 0)} Hz`, x + w, y - 1);
+  ctx.textAlign = 'left';
+}
+
+// ── A2 环形频谱 RADIAL SPECTRUM ─────────────────────────────────────────────
+function drawRadialSpectrum(ctx, mod, body, frame, st, env) {
+  const accent = body.accent;
+  const p = 10;
+  const x = body.x + p, y = body.y + p + 1;
+  const w = body.w - p * 2, h = body.h - p * 2 - 10;
+  const cx = x + w / 2, cy = y + h / 2;
+  const outer = Math.max(24, Math.min(w, h) / 2 - 4);
+  const innerPct = clamp(modNum(mod, 'radialInner', 36, 15, 70) / 100, 0.15, 0.7);
+  const r0 = outer * innerPct;
+  const bands = clamp(Math.round(Number(modOpt(mod, 'radialBands', 64)) || 64), 24, 128);
+  const styleOpt = modOpt(mod, 'radialStyle', 'bars');
+  const style = ['bars', 'lumi', 'ring'].includes(styleOpt) ? styleOpt : 'bars';
+  const start = modNum(mod, 'radialStart', -90, -180, 180) * Math.PI / 180;
+  const tilt = clamp(modNum(mod, 'radialTilt', 20, 0, 100) / 100, 0, 1);
+  const showPeak = modOpt(mod, 'radialPeak', true);
+  const showPulse = modOpt(mod, 'radialPulse', true);
+  const sens = clamp(env.settings.sensitivity / 100, 0.5, 2);
+  const raw = barValues(frame, bands, 24, 20000);
+  if (!st.values || st.values.length !== bands) {
+    st.values = new Float32Array(bands);
+    st.peaks = new Float32Array(bands);
+  }
+  for (let i = 0; i < bands; i++) {
+    let v = raw[i] * 1.14 * sens;
+    v = clamp(v * (1 - tilt * (i / Math.max(1, bands - 1)) * 0.5), 0, 1);
+    st.values[i] = st.values[i] * 0.55 + v * 0.45;
+    if (st.values[i] > st.peaks[i]) st.peaks[i] = st.values[i];
+    else st.peaks[i] = Math.max(0, st.peaks[i] - 0.0022);
+  }
+  const low = clamp(frame.low || 0, 0, 1);
+  const beat = clamp((frame.beatPulse || 0) * 0.7 + low * 0.5, 0, 1);
+
+  if (showPulse) {
+    ctx.save();
+    ctx.strokeStyle = rgba(accent, 0.10 + beat * 0.22);
+    ctx.lineWidth = 1.4 + beat * 3;
+    ctx.beginPath(); ctx.arc(cx, cy, r0 * (1.05 + beat * 0.16), 0, TAU); ctx.stroke();
+    ctx.strokeStyle = rgba(accent, 0.06 + beat * 0.10);
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(cx, cy, r0 * (1.14 + beat * 0.25), 0, TAU); ctx.stroke();
+    ctx.restore();
+  }
+  ctx.strokeStyle = 'rgba(255,255,255,.10)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(cx, cy, r0, 0, TAU); ctx.stroke();
+  ctx.strokeStyle = rgba(accent, 0.22); ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(cx, cy, outer, 0, TAU); ctx.stroke();
+
+  if (style === 'ring') {
+    ctx.save();
+    ctx.beginPath();
+    for (let i = 0; i < bands; i++) {
+      const a = start + i / bands * TAU;
+      const v = st.values[i];
+      const r = r0 + (outer - r0) * (0.10 + 0.78 * v);
+      const px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = rgba(accent, 0.08);
+    ctx.fill();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.8;
+    ctx.shadowBlur = 10;
+    ctx.shadowColor = accent;
+    ctx.stroke();
+    ctx.restore();
+    if (showPeak) {
+      for (let i = 0; i < bands; i++) {
+        if (st.peaks[i] < 0.08) continue;
+        const a = start + i / bands * TAU;
+        const r = r0 + (outer - r0) * (0.10 + 0.78 * st.peaks[i]) + 3;
+        ctx.fillStyle = 'rgba(255,244,249,.6)';
+        ctx.beginPath(); ctx.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 1.2, 0, TAU); ctx.fill();
+      }
+    }
+  } else {
+    const lumi = style === 'lumi';
+    const barW = Math.max(2, (TAU * r0 / bands) * 0.56);
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let i = 0; i < bands; i++) {
+      const a = start + (i + 0.5) / bands * TAU;
+      const v = st.values[i];
+      const rr = r0 + Math.max(0.02, v) * (outer - r0);
+      const ca = Math.cos(a), sa = Math.sin(a);
+      ctx.lineWidth = barW;
+      if (lumi) {
+        ctx.shadowBlur = 8 + v * 8;
+        ctx.shadowColor = accent;
+        ctx.strokeStyle = rgba(accent, 0.26 + v * 0.68);
+      } else {
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = v > 0.46 ? mixHex(accent, '#ffffff', 0.22 + (v - 0.46) * 0.4) : accent;
+      }
+      ctx.beginPath();
+      ctx.moveTo(cx + ca * r0, cy + sa * r0);
+      ctx.lineTo(cx + ca * rr, cy + sa * rr);
+      ctx.stroke();
+      if (showPeak && st.peaks[i] > 0.04) {
+        const pr = r0 + st.peaks[i] * (outer - r0);
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = 'rgba(255,244,249,.72)';
+        ctx.beginPath(); ctx.arc(cx + ca * pr, cy + sa * pr, Math.max(1.2, barW * 0.2), 0, TAU); ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  mono(ctx, 6, '500');
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = rgba(accent, 0.82);
+  ctx.fillText(`${Math.round(frame.centroid || 0)}`, cx, cy - 3);
+  mono(ctx, 5, '400');
+  ctx.fillStyle = 'rgba(255,255,255,.3)';
+  ctx.fillText('HZ · RADIAL', cx, cy + 8);
+  mono(ctx, 5, '400');
+  ctx.fillStyle = 'rgba(255,255,255,.25)';
+  ctx.textBaseline = 'top';
+  ctx.fillText('RADIAL SPECTRUM', cx, y + h + 6);
+  ctx.textAlign = 'left';
+}
+
 function drawBeatPulse(ctx, mod, body, frame, st, env) {
   const accent = body.accent;
   const p = 9;
@@ -3463,6 +3792,8 @@ const DRAWERS = {
   stereoField: drawStereoField,
   bandRings: drawBandRings,
   peakSpectrum: drawPeakSpectrum,
+  proSpectrum: drawProSpectrum,
+  radialSpectrum: drawRadialSpectrum,
   beatPulse: drawBeatPulse,
   circularScope: drawCircularScope,
   chladni: drawChladni,

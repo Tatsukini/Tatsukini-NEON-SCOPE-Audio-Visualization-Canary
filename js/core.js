@@ -1,7 +1,7 @@
 ﻿// Copyright (C) 2026 Tatsukini
 export const APP_VERSION = '0.1.4';
 export const APP_CHANNEL = 'Alpha_Canary';
-export const APP_BUILD = '1222_02';
+export const APP_BUILD = '1222_03';
 // 自用 / dev 构建自带插件管理器；发布给用户的包由 build-native.ps1 -ForDistribution
 // 把它改成 false，程序本体不再带管理器，改由设置页下载。
 export const APP_ADDON_MANAGER_BUNDLED = true;
@@ -160,14 +160,28 @@ export const MODULE_DEFS = {
     about: '低 / 中 / 高频三层同心能量环，适合放在舞台中央或作为背景强调。',
     w: 360, h: 260, category: 'FREQUENCY',
   },
-  peakSpectrum: {
-    name: '峰值频谱',
-    code: 'PEAK SPECTRUM',
-    glyph: '▥',
-    about: '带峰值保持和衰减的频谱柱，突出瞬态与持续能量。',
-    w: 600, h: 220, category: 'FREQUENCY',
-  },
-  beatPulse: {
+peakSpectrum: {
+name: '峰值频谱',
+code: 'PEAK SPECTRUM',
+glyph: '▥',
+about: '带峰值保持和衰减的频谱柱，突出瞬态与持续能量。',
+w: 600, h: 220, category: 'FREQUENCY',
+},
+proSpectrum: {
+name: '高级频谱',
+code: 'PRO SPECTRUM',
+glyph: '▦',
+about: 'ANSI 1/3、1/6 倍频程或对数 / Mel / Bark 刻度的专业频谱，支持柱形、LED、Lumi、轮廓与峰值保持。',
+w: 560, h: 240, category: 'FREQUENCY',
+},
+radialSpectrum: {
+name: '环形频谱',
+code: 'RADIAL SPECTRUM',
+glyph: '◉',
+about: '360° 径向频谱柱、Lumi 发光或闭合环形波形，带低频脉冲环与峰值帽。',
+w: 340, h: 340, category: 'FREQUENCY',
+},
+beatPulse: {
     name: '节拍脉冲',
     code: 'BEAT PULSE',
     glyph: '◎',
@@ -194,8 +208,8 @@ export const MODULE_ORDER = [
   'levels', 'loudness', 'dial', 'scope', 'lissajous', 'spectrum',
   'phase', 'rhythm', 'dynamics', 'spectrogram', 'stereometer',
   'waveform', 'pianoRoll', 'midiOC', 'flPlaylist', 'harmony', 'drumStep',
-  'peakSlope', 'stereoField',
-  'bandRings', 'peakSpectrum', 'beatPulse', 'circularScope', 'chladni', 'basicInfo',
+'peakSlope', 'stereoField',
+'bandRings', 'peakSpectrum', 'proSpectrum', 'radialSpectrum', 'beatPulse', 'circularScope', 'chladni', 'basicInfo',
 ];
 
 let _id = 0;

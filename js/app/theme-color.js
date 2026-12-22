@@ -2,6 +2,7 @@
 // js/app/theme-color.js — 预设布局应用 / 主题配色 / 界面缩放 / 颜色选择器
 // 由 app.js 的 NeonScopeApp 类方法拆出；通过 Object.assign(NeonScopeApp.prototype, themeColorMixin(ctx)) 安装。
 // 依赖的顶层常量/工具由 app.js 以 ctx 注入（见 app.js 末尾 __APP_CTX）。
+import { extractCoverPalette } from '../palette.js';
 export function themeColorMixin(ctx) {
   const { LAYOUT_PRESETS, hexToRgb, rgbToHex, mixHex, resolveThemeColors, luminance, normalizeHexInput, clamp, isHexColor, hexAlpha, withAlpha, rgba, safeStore, $, $$, SETTINGS_SYNC_KEY, clampByte, rgbToHsv, hsvToRgb } = ctx;
   return {
@@ -248,7 +249,50 @@ export function themeColorMixin(ctx) {
         input.dataset.color8 = value;
         const alpha = hexAlpha(value);
         input.title = `${value.slice(0, 7).toUpperCase()} · ${Math.round(alpha * 100)}%`;
-      },
+    },
+
+    _renderCoverPalettePreview() {
+        const el = this.dom.coverPalettePreview;
+        if (!el) return;
+        const colors = Array.isArray(this._coverPalette) ? this._coverPalette : [];
+        if (!colors.length) {
+            el.innerHTML = '<span class="cover-palette-empty">COVER → PALETTE</span>';
+            return;
+        }
+        el.innerHTML = colors.map((c) => `<button type="button" data-cover-color="${c}" title="把 ${c} 设为图表 / 强调色" style="background:${c}"></button>`).join('');
+    },
+
+    async _applyCoverPalette() {
+        const cover = this.state.info?.cover;
+        if (!cover) {
+            this._toast('还没有封面：先到「歌曲信息」里选择一张封面图片', 'error', 4200);
+            return;
+        }
+        this._toast('正在从封面提取配色…', 'info', 1400);
+        const colors = await extractCoverPalette(cover, 5);
+        if (!Array.isArray(colors) || !colors.length) throw new Error('没有提取到可用颜色');
+        this._coverPalette = colors;
+        const s = this.state.settings;
+        const accent = colors[0];
+        const dark = colors.reduce((best, c) => (luminance(c) < luminance(best) ? c : best), accent);
+        // 背景取主色压暗到近黑；窗口略染强调色；文字近白、轻微染色
+        const bg = mixHex(dark, '#060309', 0.82);
+        const windowColor = mixHex(bg, accent, 0.16);
+        const text = mixHex('#ffffff', accent, 0.12);
+        // 强调色太暗或太亮时向可读区间拉一点
+        let chart = accent;
+        if (luminance(chart) < 0.2) chart = mixHex(chart, '#ffffff', 0.34);
+        else if (luminance(chart) > 0.82) chart = mixHex(chart, '#000000', 0.24);
+        s.themeChartFollow = 'custom';
+        s.themeBg = normalizeHexInput(bg, s.themeBg);
+        s.themeWindow = normalizeHexInput(windowColor, s.themeWindow);
+        s.themeText = normalizeHexInput(text, s.themeText);
+        s.themeChart = normalizeHexInput(chart, s.themeChart);
+        this._renderCoverPalettePreview();
+        this._applyThemePalette({ silent: true });
+        this._persist();
+        this._toast(`已从封面提取 ${colors.length} 色并应用到四色主题`, 'success', 3600);
+    },
 
     _applyAccent(hex, alpha = this.state.settings.accentAlpha ?? 1, { silent = false, noPersist = false } = {}) {
         const value = normalizeHexInput(hex);
