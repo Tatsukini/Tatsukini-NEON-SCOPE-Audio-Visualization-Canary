@@ -2,8 +2,9 @@
 // js/app/plugins.js — 插件系统：安装 / 权限 / 钩子 / 设置面板 / 插件市场 / 插件包
 // 由 app.js 的 NeonScopeApp 类方法拆出；通过 Object.assign(NeonScopeApp.prototype, pluginsMixin(ctx)) 安装。
 // 依赖的顶层常量/工具由 app.js 以 ctx 注入（见 app.js 末尾 __APP_CTX）。
+import { analyzeAudioBuffer } from '../analysis.js';
 export function pluginsMixin(ctx) {
-  const { STAGE_W, STAGE_H, MODULE_DEFS, MODULE_ORDER, hexToRgb, mixHex, luminance, normalizeHexInput, clamp, isHexColor, withAlpha, roundRect, spacedText, fitCanvasText, rgba, lighten, darken, lerp, safeRead, safeStore, APP_CHANNEL_KIND, APP_VERSION_TAG, APP_ADDON_MANAGER_BUNDLED, clampModulePosition, MAX_MODULE_W, MAX_MODULE_H, createZip, readZip, registerPluginDrawer, unregisterPluginDrawer, createMarketClient, collectMarketSources, collectAuthorSources, aggregateLocalMarket, t, $, STORAGE_KEY, LAYOUT_SLOTS_KEY, PLUGINS_KEY, PLUGIN_PREFIX, PLUGIN_SETTINGS_PREFIX, PLUGIN_DATA_PREFIX, PLUGIN_ASSET_PREFIX, PLUGIN_ALLOWED_PERMISSIONS, PLUGIN_ASSET_MAX_BYTES, PLUGIN_DATA_MAX_CHARS, MODULE_OPTIONS, boot } = ctx;
+  const { STAGE_W, STAGE_H, MODULE_DEFS, MODULE_ORDER, hexToRgb, mixHex, luminance, normalizeHexInput, clamp, isHexColor, withAlpha, roundRect, spacedText, fitCanvasText, rgba, lighten, darken, lerp, safeRead, safeStore, APP_CHANNEL_KIND, APP_VERSION_TAG, APP_ADDON_MANAGER_BUNDLED, clampModulePosition, MAX_MODULE_W, MAX_MODULE_H, createZip, readZip, registerPluginDrawer, unregisterPluginDrawer, createMarketClient, collectMarketSources, collectAuthorSources, aggregateLocalMarket, t, $, STORAGE_KEY, LAYOUT_SLOTS_KEY, PLUGINS_KEY, PLUGIN_PREFIX, PLUGIN_SETTINGS_PREFIX, PLUGIN_DATA_PREFIX, PLUGIN_ASSET_PREFIX, PLUGIN_ALLOWED_PERMISSIONS, PLUGIN_ASSET_MAX_BYTES, PLUGIN_DATA_MAX_CHARS, MODULE_OPTIONS, formatCueTime, parseAnimationScript, boot } = ctx;
   return {
     _pluginRecords() {
         try {
@@ -1513,7 +1514,122 @@ export function pluginsMixin(ctx) {
         });
       },
 
-    async _activatePlugin(record) {
+  // ── 插件 API 3 扩展（2026-12-22）：离线音频分析 / 时间轴写入 ──────────────
+  // 主要能力放在 API 层：插件拿到的是只读分析结果与受控的 cue 写入入口，
+  // 不直接改宿主状态，也不需要改动插件管理器。
+  _pluginCachedAnalysis() {
+    const cache = this._pluginAnalysis;
+    const buffer = this.audio?.buffer || null;
+    if (!cache || !buffer || cache.buffer !== buffer || !cache.result) return null;
+    return cache.result;
+  },
+
+  async _pluginAnalyzeAudio({ force = false } = {}) {
+    const buffer = this.audio?.buffer;
+    if (!buffer) throw new Error('当前没有已加载的音频');
+    if (!this._pluginAnalysis) this._pluginAnalysis = { buffer: null, result: null, promise: null };
+    const cache = this._pluginAnalysis;
+    if (!force && cache.buffer === buffer) {
+      if (cache.result) return cache.result;
+      if (cache.promise) return cache.promise;
+    }
+    // 让出一帧，避免在插件激活 / 点击事件里同步阻塞 UI
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (!force && cache.buffer === buffer && cache.result) return cache.result;
+    const bpmHint = Number(this.state.midiMerged?.bpm || this.state.midi?.bpm || this.state.basicInfo?.bpm) || 0;
+    const promise = Promise.resolve().then(() => analyzeAudioBuffer(buffer, { bpmHint }));
+    cache.promise = promise;
+    try {
+      const result = await promise;
+      cache.buffer = buffer;
+      cache.result = result;
+      this._emitPluginEvent('analysis', { duration: result.duration, bpm: result.bpm, drops: result.drops.length });
+      return result;
+    } finally {
+      if (cache.promise === promise) cache.promise = null;
+    }
+  },
+
+  _pluginTimelineCommit(cues, removed = 0) {
+    if (!cues.length && !removed) return;
+    if (cues.length) {
+      this.state.animationCues = this.state.animationCues || [];
+      this.state.animationCues.push(...cues);
+      this.state.animationCues.sort((a, b) => a.time - b.time);
+      this._tlSelectedId = cues[0].id;
+    }
+    this._renderAnimationCues?.();
+    this._persist?.();
+  },
+
+  _pluginTimelineAddEffects(pluginId, effects = []) {
+    const list = Array.isArray(effects) ? effects : [];
+    const total = Number(this.audio?.duration) || 0;
+    const allowed = ['chroma-shake', 'glow', 'exposure', 'blur', 'motion-blur'];
+    const cues = [];
+    for (const raw of list.slice(0, 128)) {
+      if (!raw || typeof raw !== 'object') continue;
+      const time = Math.max(0, Number(raw.time) || 0);
+      if (total > 0 && time > total) continue;
+      const duration = clamp(Number(raw.duration) || 0.9, 0.15, 30);
+      const effect = allowed.includes(raw.effect) ? raw.effect : 'glow';
+      const amount = clamp(Math.round(Number(raw.amount) || 45), 1, 100);
+      const parts = [`${formatCueTime(time)} effect ${effect}`, `duration=${duration.toFixed(2)}`, `amount=${amount}`];
+      if (effect === 'chroma-shake') {
+        parts.push(`split=${['rg', 'rb', 'gb'].includes(raw.split) ? raw.split : 'rg'}`);
+        parts.push(`direction=${clamp(Math.round(Number(raw.direction) || 0), -360, 360)}`);
+        parts.push(`jitter=${clamp(Math.round(Number(raw.jitter) || 45), 0, 100)}`);
+        parts.push(`tear=${clamp(Math.round(Number(raw.tear) || 25), 0, 100)}`);
+        parts.push(`noise=${clamp(Math.round(Number(raw.noise) || 18), 0, 100)}`);
+        parts.push(`scan=${clamp(Math.round(Number(raw.scan) || 30), 0, 100)}`);
+        parts.push(`border=${clamp(Math.round(Number(raw.border) || 20), 0, 100)}`);
+        parts.push(`sensitivity=${clamp(Math.round(Number(raw.sensitivity) || 100), 0, 300)}`);
+      }
+      for (const cue of parseAnimationScript(parts.join(' '))) {
+        cue.generatedBy = pluginId;
+        cue.track = Number.isInteger(raw.track) ? raw.track : 0;
+        cues.push(cue);
+      }
+    }
+    if (cues.length) this._pushAnimationHistory?.();
+    this._pluginTimelineCommit(cues);
+    return cues.map((cue) => ({ id: cue.id, type: cue.type, time: cue.time, duration: cue.duration, effect: cue.params?.effect || '' }));
+  },
+
+  _pluginTimelineAddCues(pluginId, lines = []) {
+    const list = Array.isArray(lines) ? lines : [lines];
+    const cues = [];
+    for (const line of list.slice(0, 128)) {
+      for (const cue of parseAnimationScript(String(line || ''))) {
+        cue.generatedBy = pluginId;
+        cues.push(cue);
+      }
+    }
+    if (cues.length) this._pushAnimationHistory?.();
+    this._pluginTimelineCommit(cues);
+    return cues.map((cue) => ({ id: cue.id, type: cue.type, time: cue.time, duration: cue.duration }));
+  },
+
+  _pluginTimelineGenerated(pluginId) {
+    return (this.state.animationCues || [])
+      .filter((cue) => cue.generatedBy === pluginId)
+      .map((cue) => ({ id: cue.id, type: cue.type, time: cue.time, duration: cue.duration, effect: cue.params?.effect || '' }));
+  },
+
+  _pluginTimelineRemoveGenerated(pluginId) {
+    const cues = this.state.animationCues || [];
+    const kept = cues.filter((cue) => cue.generatedBy !== pluginId);
+    const removed = cues.length - kept.length;
+    if (!removed) return 0;
+    this._pushAnimationHistory?.();
+    this.state.animationCues = kept;
+    if (this._tlSelectedId && !kept.some((cue) => cue.id === this._tlSelectedId)) this._tlSelectedId = null;
+    this._renderAnimationCues?.();
+    this._persist?.();
+    return removed;
+  },
+
+  async _activatePlugin(record) {
         const previous = this._pluginRuntimes.get(record.id);
         try {
           if (previous?.deactivate) { try { await previous.deactivate(); } catch { /* ignore */ } }
@@ -1527,14 +1643,17 @@ export function pluginsMixin(ctx) {
           const pendingPanels = [];
           const pluginId = record.id;
           const runtime = { deactivate: null, types: [], settingsSchema: [] };
-          const emitSettings = (key, value) => {
+  const emitSettings = (key, value) => {
             const handlers = this._pluginEventMap?.get(pluginId)?.get('settings');
             if (!handlers?.size) return;
             for (const handler of handlers) {
-              try { handler({ plugin: pluginId, key, value }); } catch (err) { console.warn('[NEON//SCOPE] Plugin settings handler failed:', err); }
-            }
-          };
-          const context = {
+      try { handler({ plugin: pluginId, key, value }); } catch (err) { console.warn('[NEON//SCOPE] Plugin settings handler failed:', err); }
+    }
+  };
+  // 注意：context 里的 getter 的 this 指向 context 子对象（audio/stage/theme），
+  // 不是 NeonScopeApp；必须用闭包捕获的 self 访问宿主实例，否则 hasAudio/time 等会 undefined。
+  const self = this;
+  const context = {
             apiVersion: 3,
             app: 'NEON//SCOPE',
             version: { app: APP_VERSION_TAG, channel: APP_CHANNEL_KIND, api: 3 },
@@ -1659,12 +1778,12 @@ export function pluginsMixin(ctx) {
             // ── 音频分析（只读，无需权限）──────────────────────────────────
             audio: {
               frame: () => this.audio._lastFrame || null,
-              get time() { return this.audio.getTime() || 0; },
-              get duration() { return Number(this.audio.duration) || 0; },
-              get playing() { return !!this.audio.playing; },
-              get hasAudio() { return !!this.audio.hasAudio; },
-              get bpm() { return Number(this.audio._lastFrame?.bpm) || 0; },
-              get beatPhase() { return Number(this.audio._lastFrame?.beatPhase) || 0; },
+      get time() { return self.audio.getTime() || 0; },
+      get duration() { return Number(self.audio.duration) || 0; },
+      get playing() { return !!self.audio.playing; },
+      get hasAudio() { return !!self.audio.hasAudio; },
+      get bpm() { return Number(self.audio._lastFrame?.bpm) || 0; },
+      get beatPhase() { return Number(self.audio._lastFrame?.beatPhase) || 0; },
               level: () => {
                 const f = this.audio._lastFrame;
                 return f ? {
@@ -1678,16 +1797,20 @@ export function pluginsMixin(ctx) {
                 try { this.audio.getMiniSpectrum(out, size); } catch { /* silent */ }
                 return out;
               },
-              waveform: () => this.audio._lastFrame?.tdL || new Float32Array(0),
-            },
+      waveform: () => this.audio._lastFrame?.tdL || new Float32Array(0),
+      /** 离线分析整首音频（能量 / 频段 / onset / BPM / beats / drops / buildUps）。结果按当前音频缓存。 */
+      analyze: (options = {}) => this._pluginAnalyzeAudio(options),
+      /** 读取已缓存的离线分析；没有分析过时返回 null。 */
+      getAnalysis: () => this._pluginCachedAnalysis(),
+    },
     
             // ── 舞台与工程（只读）──────────────────────────────────────────
             stage: {
               get width() { return STAGE_W; },
               get height() { return STAGE_H; },
-              get fps() { return Number(this.visualizer?.fps) || 0; },
-              get exporting() { return !!this.state.exporting; },
-              get editing() { return !!this.state.settings.editing; },
+      get fps() { return Number(self.visualizer?.fps) || 0; },
+      get exporting() { return !!self.state.exporting; },
+      get editing() { return !!self.state.settings.editing; },
             },
             project: {
               modules: () => (this.state.modules || []).map((mod) => ({
@@ -1711,13 +1834,25 @@ export function pluginsMixin(ctx) {
                   bpm: Number(midi.bpm) || 0,
                 } : null;
               },
-              animation: () => (this.state.animationCues || []).map((cue) => ({
-                id: cue.id, type: cue.type, time: cue.time, duration: cue.duration,
-              })),
-            },
-            theme: {
+      animation: () => (this.state.animationCues || []).map((cue) => ({
+        id: cue.id, type: cue.type, time: cue.time, duration: cue.duration,
+      })),
+    },
+    // ── 时间轴写入（受控）：插件自动生成的动画动作 ─────────────────────────
+    timeline: {
+      cues: () => (this.state.animationCues || []).map((cue) => ({
+        id: cue.id, type: cue.type, time: cue.time, duration: cue.duration,
+        effect: cue.params?.effect || '', value: cue.value || '',
+        generatedBy: cue.generatedBy || '',
+      })),
+      addCue: (script) => this._pluginTimelineAddCues(pluginId, script),
+      addEffects: (effects) => this._pluginTimelineAddEffects(pluginId, effects),
+      generated: () => this._pluginTimelineGenerated(pluginId),
+      removeGenerated: () => this._pluginTimelineRemoveGenerated(pluginId),
+    },
+    theme: {
               get: () => this._resolveThemeColors(),
-              get accent() { return this.state.settings.accent; },
+      get accent() { return self.state.settings.accent; },
             },
             ui: {
               confirm: (message, options = {}) => this._showConfirm(String(message), {
@@ -2063,9 +2198,10 @@ export function pluginsMixin(ctx) {
         } catch { /* ignore corrupt legacy state */ }
       },
 
-    _removePluginModules(record) {
-        const runtime = this._pluginRuntimes.get(record.id);
-        const types = runtime?.types?.length ? runtime.types : (record._modules || []);
+  _removePluginModules(record) {
+    const runtime = this._pluginRuntimes.get(record.id);
+    this._pluginTimelineRemoveGenerated(record.id);
+    const types = runtime?.types?.length ? runtime.types : (record._modules || []);
         for (const type of types) {
           delete MODULE_DEFS[type];
           delete MODULE_OPTIONS[type];

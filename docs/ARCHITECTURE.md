@@ -94,7 +94,10 @@ js/app.js（1.8k 行）── 启动装配
 5. **导出**：export-ui.js（设置面板、`_startExport`）→ exporter.js（MediaRecorder 录制、上传）
    → native ServerHost.cs `/api/convert` 或 `/api/hdr-transcode` → 下载保存。
 6. **插件**：plugins.js（记录、权限、钩子、市场、插件包）+ app.js 里 plugins 的顶层 utils；
-   插件 UI 代码在 `js/plugins/*`（若存在）/ `js/market.js`。
+插件 UI 代码在 `js/plugins/*`（若存在）/ `js/market.js`。
+2026-12-22 起插件 API 3 扩展：`context.audio.analyze()/getAnalysis()`（离线分析，`js/analysis.js`）与
+`context.timeline.addEffects()/addCue()/generated()/removeGenerated()`（受控写入动画 cue）；详见
+[PLUGIN_API_EXTENSIONS.md](PLUGIN_API_EXTENSIONS.md)。对应插件：`Tatsukini-Neon-Beat-Grid`、`Tatsukini-Neon-Drop-Trigger`。
 7. **原生桥**：`window.chrome.webview.postMessage` ↔ MainForm/SettingsForm 的 `OnWebMessageReceived`
    ↔ 页面 `_bindNativeBridge`（lifecycle）/ `_resolveNativeRequest`（updates）。
 
