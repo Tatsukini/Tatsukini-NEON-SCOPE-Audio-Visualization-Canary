@@ -16,7 +16,7 @@ context.audio.getAnalysis();                   // 已缓存结果或 null
 - **BPM 提示**：工程里已有 MIDI 的 BPM 时（`state.midiMerged.bpm`），自动分析优先采用该 BPM（`bpmSource: 'midi'`）；
   没有 MIDI 时用能量/起音自相关估计（`bpmSource: 'auto'`）。
 - 分析在 `setTimeout(0)` 后运行，不阻塞 UI；demo 4:42 实测约 100ms。返回结果里的 TypedArray 是普通数组/ Float32Array，可直接读。
-- 分析完成后宿主会发出插件事件 `'analysis'`（`{ duration, bpm, drops }`），可 `context.on('analysis', fn)` 监听。
+- 分析完成后宿主会发出插件事件 `'analysis'`（`{ duration, bpm, drops }`，其中 `drops` 是候选 Drop 数量），可 `context.on('analysis', fn)` 监听。
 
 ### 返回结构（`AnalysisResult`）
 
@@ -83,7 +83,7 @@ context.timeline.removeGenerated(); // 移除本插件生成的所有 cue；返�
 之前 `context.audio.time / duration / playing / hasAudio / bpm / beatPhase`、`stage.fps / exporting / editing`、
 `theme.accent` 用对象 getter 实现，但 getter 里的 `this` 指向 context 子对象（`audio`/`stage`/`theme`）而不是 `NeonScopeApp`，
 所以调用时会报 `Cannot read properties of undefined (reading 'hasAudio' / 'getTime')`。本次用闭包 `self` 捕获宿主实例修复。
-以前没用过这些 getter 的插件不受影响；现在 documents 过的 API 真正可用。
+以前没用过这些 getter 的插件不受影响；现在文档写过的 API 真正可用。
 
 ## 4. 新插件（GitHub 分发）
 
@@ -96,17 +96,21 @@ context.timeline.removeGenerated(); // 移除本插件生成的所有 cue；返�
 安装：设置 → 插件 → 从 GitHub 安装 `Tatsukini/Tatsukini-Neon-Beat-Grid` / `Tatsukini/Tatsukini-Neon-Drop-Trigger` / `Tatsukini/Tatsukini-Neon-Section-Markers`。
 三插件均只声明 `modules` 权限，不请求网络 / 剪贴板（Section Markers 用宿主自带的插件存储保存段落）。
 
-## 5. 验证（2026-12-22，headless dev）
+## 5. 验证（2026-12-22 / 2026-12-24，headless dev）
 
 - 离线分析：合成点击轨 90/120/140 BPM → 90.3 / 120.2 / 139.8；静音 → bpm 0、无 beats/drops；demo 4:42 → MIDI BPM 110、16 个 drops、13 个 buildUps，约 100ms。
 - 时间轴：`addEffects` 写入 2 条 effect（参数原样保留），`generated`=2，`removeGenerated`=2，撤销历史增加一步。
 - 真正从 GitHub 安装两个插件：records enabled、runtime 存在、库出现「节拍网格」、设置页出现两个插件面板。
 - B3：自动分析 110.0 BPM（MIDI），Tap 3 次 → 113.1 BPM（MANUAL），恢复自动 → 110.0；舞台网格 + 节拍网格模块截图正常。
 - B2：自动触发开启时播放并分析 → 选中 10 个 Drop、生成 18 个动作（10 drop + 8 build-up glow），总 cue 18；清除→0，重新生成→18；无异常。
+- B4（Section Markers v1.0.1，2026-12-24）：真实 GitHub 安装；demo 4:42 自动分段 → 14 段（intro / build / drop / chorus / verse / breakdown / outro）；改标签、播放头分段、生成/清除动画均通过；截图确认顶部段落轨道、当前段徽标与「段落时间轴」模块；无异常。
 - 回归：suite 22/22、edge 8/8、features 5/5。
 
-## 6. 还没做（后续 Batch 3）
+## 6. 后续 / 尚未做（Batch 3 剩余）
 
-- `audio.analysis` 的 `sections`（intro/verse/chorus）尚未提供，B4 段落标记插件再扩展。
+- **D1** 透明 / 绿幕舞台窗口、**D5** 场景 / 预设市场、**A5** 视频 / 摄像头背景。
+- 宿主 `audio.analysis.sections` 仍未提供；**B4 Section Markers 已用 `drops / buildUps / energy` 在插件里自行推导**，目前不需要宿主字段。若以后多个插件要共享同一份段落数据，再提升为宿主字段。
 - 音频分析是纯 JS 单线程（约 100ms/4:42）；超长曲目（>15 分钟）可能到几百毫秒，后续可做 Worker。
-- 多段自动写 cue 的交互式预览 / 按段落切预设留给 B4 / D5。
+- 多段自动写 cue 的交互式预览 / 按段落切预设（Section Markers 目前只做段落边界动画）留给 D5 / 后续。
+
+> 协议正本（`PLUGIN_SPEC.md`，主仓库与插件管理器仓库同一份）已于 2026-12-24 同步本页新增字段；两边如有出入，以 `PLUGIN_SPEC.md` 的 API 字段表为准。

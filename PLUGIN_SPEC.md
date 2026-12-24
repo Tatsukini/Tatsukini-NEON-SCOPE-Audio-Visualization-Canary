@@ -1,7 +1,8 @@
-﻿# NEON//SCOPE 插件规范
+# NEON//SCOPE 插件规范
 
-版本：`1`（apiVersion = 1）  
+版本：`3`（apiVersion 1 / 2 / 3；当前宿主 API 3）
 适用范围：NEON//SCOPE 桌面版 / 浏览器版插件管理器
+最后同步：2026-12-24（宿主 V0.1.4_Alpha_Canary_1222_04）
 
 ## 1. 命名规范
 
@@ -44,14 +45,16 @@ Tatsukini-Neon-Example/
   "name": "Tatsukini-Neon-Example",
   "id": "tatsukini-neon-example",
   "version": "1.0.0",
-  "apiVersion": 1,
+"apiVersion": 3,
   "entry": "index.js",
   "description": "An example NEON//SCOPE plugin",
   "author": "your-name",
   "license": "MIT",
   "repository": "https://github.com/you/Tatsukini-Neon-Example",
   "permissions": ["modules"],
-  "keywords": ["visualizer", "spectrum"]
+"keywords": ["visualizer", "spectrum"],
+"entrypoints": { "main": "index.js" },
+"depends": { "neon-scope": ">=0.1.4" }
 }
 ```
 
@@ -61,10 +64,10 @@ Tatsukini-Neon-Example/
 | --- | --- | --- |
 | `name` | string | 必须匹配 `Tatsukini-Neon-*` |
 | `version` | string | 语义化版本 |
-| `apiVersion` | number | `1`（基础）或 `2`（可用 `audio` / `stage` / `project` / `theme` / `ui` / `draw` / `files` 等扩展接口） |
+| `apiVersion` | number | `1` / `2` / `3`。`1`、`2` 按 v2 能力面加载；`3` 额外支持 `hooks`、`entrypoints`、`depends`、`conflicts`、`loadAfter` / `loadBefore`（见 §11）。 |
 | `entry` | string | 入口文件，相对于插件根目录 |
 
-可选字段：`id`、`description`、`author`、`license`、`repository`、`permissions`、`keywords`。
+可选字段：`id`、`description`、`author`、`license`、`repository`、`permissions`、`keywords`、`icon`、`entrypoints`、`depends`、`conflicts`、`loadAfter`、`loadBefore`。
 
 `permissions` 用于声明插件能力，安装时会向用户确认；未声明的能力在运行时会被拒绝：
 
@@ -111,17 +114,24 @@ export async function deactivate() {
 - 更新会替换插件记录里的清单与入口代码，并复用热加载流程；已有的模块实例与选项保持不变。
 - 应用会记录入口代码的 SHA-256；检查更新时版本号或代码哈希任一变化都会提示更新（哈希不同但版本相同标注「代码已变化」）。「重载」对远程插件会重新下载后再激活。
 - GitHub 插件先解析分支最新 commit SHA（`main` / `master`，仅 1 次 API 调用），再按该 SHA 从 raw 读取清单与入口，保证两者同版本且不受 CDN 缓存影响；API 未认证限流（60 次/小时）时回退到 raw 分支路径，状态栏会注明。PNPM 插件读取 registry 的 `latest` 与对应版本文件。
-- 卸载会清理模块注册、绘制器、舞台实例、选中状态、工程存档与排版槽位中的引用；不会删除插件自行写入的任意 localStorage 键。
+- 卸载会清理模块注册、绘制器、舞台实例、选中状态、工程存档与排版槽位中的引用；也会清理该插件 `generatedBy` 的时间轴动作、插件设置 / 存储 / 资源；不会删除插件自行写入的任意 localStorage 键。
 
 ## 5. context API
 
 ```ts
 interface PluginContext {
-  apiVersion: 2;
-  app: 'NEON//SCOPE';
-  version: { app: string; channel: string; api: number };
-  plugin: { id: string; name: string; version: string };
-  registerModule(spec: ModuleSpec): void;
+apiVersion: 1 | 2 | 3;        // 当前宿主提供 3
+app: 'NEON//SCOPE';
+version: { app: string; channel: string; api: number };
+plugin: { id: string; name: string; version: string };
+/** 命名钩子总线（apiVersion 3；见 §11）。 */
+hooks: {
+  on(name: string, fn: (payload: unknown) => void, options?: { priority?: number | string }): () => void;
+  wrap(name: string, fn: (value: unknown, ...extra: unknown[]) => unknown, options?: { priority?: number | string }): () => void;
+  emit(name: string, payload: unknown): void;
+  list(): { listeners: string[]; wrappers: string[] };
+};
+registerModule(spec: ModuleSpec): void;
   /** 在属性检查器里注入一个面板（板块），选中模块时显示。 */
   registerInspectorSection(spec: InspectorSectionSpec): void;
   /** 在 设置 → 插件 页里注入一块面板（给插件管理器这类插件用）。 */
@@ -163,8 +173,8 @@ interface PluginContext {
   };
   loadImage(src: string, options?: { timeout?: number }): Promise<HTMLImageElement>;
 
-  // 事件；返回取消订阅函数
-  on(event: 'transport' | 'theme' | 'settings' | 'options' | 'project', handler: (payload: unknown) => void): () => void;
+// 事件；返回取消订阅函数
+on(event: 'transport' | 'theme' | 'settings' | 'options' | 'project' | 'analysis', handler: (payload: unknown) => void): () => void;
 
   clipboard: { writeText(text: string): Promise<void> }; // clipboard 权限
   openExternal(url: string): void;                       // openExternal 权限
@@ -180,8 +190,10 @@ interface PluginContext {
     readonly beatPhase: number;      // 0–1，拍内相位
     level(): { rmsL; rmsR; peakL; peakR; low; mid; high; energy; centroid } | null;
     spectrum(bars?: number): Float32Array;  // 4–512 段归一化频谱
-    waveform(): Float32Array;               // 时域 -1…1
-  };
+waveform(): Float32Array;               // 时域 -1…1
+analyze(options?: { force?: boolean }): Promise<AnalysisResult>; // 离线整首分析（按当前音频缓存）
+getAnalysis(): AnalysisResult | null;                            // 已缓存结果或 null
+};
 
   // ── 舞台（只读）──────────────────────────────────────────────────
   stage: {
@@ -198,10 +210,19 @@ interface PluginContext {
     selected(): ({ id; type; title; x; y; w; h }) | null;
     info(): Record<string, unknown>;
     midi(): ({ files; tracks; notes; duration; bpm }) | null;
-    animation(): Array<{ id; type; time; duration }>;
-  };
+  animation(): Array<{ id; type; time; duration }>;
+};
 
-  theme: {
+// ── 时间轴写入（受控；2026-12-22 / 宿主 1222_04 起）─────────────────
+timeline: {
+  cues(): Array<{ id; type; time; duration; effect; value; generatedBy }>;
+  addCue(script: string | string[]): Array<{ id; type; time; duration }>;
+  addEffects(effects: EffectCueInput[]): Array<{ id; type; time; duration; effect }>;
+  generated(): Array<{ id; type; time; duration; effect }>;
+  removeGenerated(): number;
+};
+
+theme: {
     get(): { bg: string; window: string; text: string; chart: string };
     readonly accent: string;
   };
@@ -238,6 +259,8 @@ interface PluginContext {
 ```
 
 > `apiVersion` 2 起新增 `version` / `audio` / `stage` / `project` / `theme` / `ui` / `draw` / `files`。只写 `apiVersion: 1 / 2 / 3` 的插件照常加载，这些字段对它是附加能力。
+>
+> **2026-12-22 追加（宿主 1222_04，仍属 API 3，旧插件不受影响）**：`audio.analyze()` / `audio.getAnalysis()`、`timeline.*`、`analysis` 事件。结构见 §5.6 / §5.7 与 `docs/PLUGIN_API_EXTENSIONS.md`。
 
 ### 5.1 插件设置
 
@@ -278,6 +301,7 @@ context.settings.onChange(({ key, value }) => { /* 更新缓存，下一帧生�
 | `settings` | `{ plugin, key, value }` | 插件设置变更（本窗口或其他窗口保存） |
 | `options` | `{ type, id, key, value, options }` | 模块参数变更 |
 | `project` | `{ action: 'load' }` | 载入工程存档 |
+| `analysis` | `{ duration, bpm, drops }`（`drops` 为候选数量） | 离线分析完成（含 `force` 重算）；此时 `audio.getAnalysis()` 可取完整结果 |
 
 事件在任意窗口保存设置后都会同步；绘制仍是连续进行的，事件只用于更新缓存或发起请求。
 
@@ -437,6 +461,52 @@ const rings = Number(mod.options?.rings ?? 5);
 const accent = body.accent;
 ```
 
+### 5.6 离线音频分析（2026-12-22 起；宿主 ≥ 1222_04）
+
+```js
+const a = await context.audio.analyze();       // 整首分析；同一音频重复调用直接返回缓存
+const again = await context.audio.analyze({ force: true }); // 强制重算
+const cached = context.audio.getAnalysis();    // 没分析过时为 null
+```
+
+- 按当前音频缓存；换歌后自动失效重算。分析在 `setTimeout(0)` 后运行，不阻塞当前事件（demo 4:42 实测约 100ms）。
+- 工程里已有 MIDI BPM 时优先采用（`bpmSource: 'midi'`）；否则用能量 / 起音的离线估计（`bpmSource: 'auto'`）。
+- 完成后触发 `analysis` 事件；可用 `context.on('analysis', fn)` 监听。
+- 只读、无需额外权限。
+
+`AnalysisResult`：
+
+| 字段 | 说明 |
+| --- | --- |
+| `duration` / `sampleRate` / `hop` / `hopSeconds` / `fps` | 音频时长、采样率、分析 hop（默认 1024）、每帧秒数、帧率 |
+| `bpm` / `bpmSource` / `beatOffset` | BPM（0 = 未估计出）、来源 `midi` / `auto` / `none`、第一个拍点时间（秒） |
+| `beats` | 拍点时间数组（秒），从 `beatOffset` 起按 `60 / bpm` 推进 |
+| `onsets` | 起音时间数组（秒） |
+| `onsetEnv` | 每帧起音强度（`Float32Array`，约 0–1.6） |
+| `energy` / `rms` | 整体能量 / RMS 包络（`Float32Array`，按 p97 归一化，约 0–1.4，每 hop 一帧） |
+| `bands` | `{ low, mid, high }` 三段能量包络（`Float32Array`；150Hz / 2000Hz 分界） |
+| `drops` | `Array<{ time, strength, rise, energy }>`：结构骤升点，`strength` 0.15–1 |
+| `buildUps` | `Array<{ start, end, strength }>`：drop 前 6s 内低点到 drop 的爬升段 |
+
+### 5.7 时间轴写入（2026-12-22 起；宿主 ≥ 1222_04）
+
+```js
+context.timeline.cues();            // 全部动画 cue 快照
+context.timeline.generated();       // 仅本插件生成的 cue
+context.timeline.addEffects([{ time: 34.65, duration: 0.9, effect: 'chroma-shake', amount: 65 }]);
+context.timeline.addCue('00:10.00 intro duration=2 blur=30');
+context.timeline.removeGenerated(); // 移除本插件生成的 cue，返回数量
+```
+
+`EffectCueInput`：`{ time, duration, effect, amount, track? }`；`effect` 支持
+`chroma-shake` / `glow` / `exposure` / `blur` / `motion-blur`；`chroma-shake` 还可带
+`split` / `direction` / `jitter` / `tear` / `noise` / `scan` / `border` / `sensitivity`。
+
+- 宿主用 `parseAnimationScript` 生成标准 `effect` cue → 时间轴渲染、编辑、存档、播放、导出全部沿用现有动画引擎，**不是**旁路特效。
+- 每个生成的 cue 带 `generatedBy: pluginId`；插件停用 / 重载 / 卸载时宿主自动清理（插件也可在 `deactivate()` 里主动 `removeGenerated()`）。
+- 写入 / 删除会 `_pushAnimationHistory()`（Ctrl+Z 一次可撤销）并 `_persist()`（进工程存档 / 自动存档）。
+- 插件改设置后不会自动重写已有 cue；需要时重新生成（如 B2 Drop Trigger 的「按当前设置重新生成」）。
+
 ## 6. 安装来源
 
 ### GitHub
@@ -478,9 +548,10 @@ https://unpkg.com/<package>@<version>/<entry>
 
 ## 7. 版本与兼容
 
-- `apiVersion` 必须为 `1`。
-- 插件应自行检查 `context.plugin.version` 和 `context.apiVersion`。
-- 升级入口 API 时会提升 `apiVersion`；旧插件不会被静默加载。
+- `apiVersion` 支持 `1` / `2` / `3`：`1` / `2` 按 v2 能力面加载；`3` 额外启用 `hooks`、`entrypoints`、`depends` / `conflicts` / `loadAfter` / `loadBefore`（§11）。不支持的 `apiVersion` 会在加载时被拒绝。
+- 当前宿主 API 为 `3`（`context.apiVersion === 3`、`context.version.api === 3`）。新能力以**可选附加字段**方式加在 API 3 上（如 1222_04 的 `audio.analyze()` / `timeline.*`），旧插件不受影响。
+- 插件应自行检查 `context.plugin.version`、`context.version.app`（当前宿主版本）与 `context.version.api`，并在 README 写明所需宿主最低版本（例如用到离线分析的插件写 `>=0.1.4`）。
+- v3 清单里的 `depends` 目前做存在性 / 依赖顺序 / 循环校验并告警，**未做 semver 区间比较**（见 §11.5）；`apiVersion` 不匹配的插件不会被静默加载。
 
 ## 8. 安全与限制
 
@@ -526,8 +597,9 @@ export function activate(context) {
 - [ ] `plugin.json` 合法且 `apiVersion: 1 / 2 / 3`
 - [ ] 入口是单文件 ESM，导出 `activate`
 - [ ] 模块 `draw` 不抛异常
-- [ ] 停用 / 卸载后能释放定时器和监听
-- [ ] README 说明插件用途、权限与数据访问
+- [ ] 停用 / 卸载后能释放定时器和监听；如用 `timeline.addEffects/addCue` 生成动作，确认 `generatedBy` 清理与 `deactivate()` 行为
+- [ ] README 说明插件用途、权限与数据访问；用到 1222_04 新 API（`audio.analyze()` / `timeline.*` / `analysis` 事件）时注明宿主最低版本
+- [ ] 不在每帧钩子 / `draw` 中同步跑重计算；`audio.analyze()` 结果自行缓存，不要每帧调用
 
 
 ---
@@ -537,7 +609,7 @@ export function activate(context) {
 参考 Fabric 的分工：**Loader 负责发现、校验、排序、注入；API 负责能力面（钩子与事件）**。
 NEON//SCOPE 把两者拆开，宿主内部实现不暴露给插件，插件只能通过命名钩子介入。
 
-### 8.1 清单新增字段（`apiVersion: 3`）
+### 11.1 清单新增字段（`apiVersion: 3`）
 
 ```json
 {
@@ -559,7 +631,7 @@ NEON//SCOPE 把两者拆开，宿主内部实现不暴露给插件，插件只�
 
 `apiVersion: 1 / 2` 的插件继续可用，全部按 v2 能力面加载。
 
-### 8.2 钩子总线（API 层）
+### 11.2 钩子总线（API 层）
 
 ```js
 context.hooks.on(name, fn, { priority })    // 事件：按优先级顺序调用，不可改变宿主流程
@@ -572,16 +644,22 @@ context.hooks.list()                        // 查看当前挂载点
 
 `wrap` 的签名是 `(value, ...context) => nextValue`；返回 `undefined` 表示不改动。
 
-### 8.3 宿主声明的钩子（v3 已实现）
+### 11.3 宿主声明的钩子（v3 已实现）
 
 | 钩子 | 类型 | 载荷 | 说明 |
 | --- | --- | --- | --- |
 | `renderer:frame:before` | on | `{ ctx, w, h, frame, settings }` | 整帧开始绘制前 |
+| `renderer:module:transform` | wrap | `(body, { mod, frame })` | 模块绘制矩形 `{ x, y, w, h }` 变换；返回需包含要改的字段，返回 `undefined` 不改 |
+| `renderer:module:before` | on | `{ mod, body, frame, settings }` | 每个模块绘制前（`body` 为当前绘制矩形） |
+| `renderer:module:after` | on | `{ mod, body, frame, settings }` | 每个模块绘制后 |
 | `renderer:frame:after` | on | `{ ctx, w, h, frame, settings }` | 整帧绘制完成后（导出同样生效） |
 | `app:plugins-ready` | on | `{ count }` | 全部启用插件加载完毕 |
 | `plugin:<name>` | on | 自定义 | 插件间通信，必须带 `plugin:` 前缀 |
 
-### 8.4 为什么不做真正的 Mixin
+调用顺序：`renderer:frame:before` → 逐模块（`renderer:module:transform` → `before` → 绘制 → `after`）→ `renderer:frame:after` → `app:plugins-ready`（仅启动加载完成时）。
+`renderer:frame:before` 在 `ctx.setTransform` 之前触发；其余帧内钩子在舞台坐标（1920×1080 逻辑坐标）下触发。
+
+### 11.4 为什么不做真正的 Mixin
 
 Mixin 能改任意宿主实现，代价是宿主内部结构被永久冻结成 API。本项目渲染层仍在快速演进（HDR、零丢帧、模块层都在动），过早开放任意注入会把实现焊死。
 
@@ -591,11 +669,25 @@ Mixin 能改任意宿主实现，代价是宿主内部结构被永久冻结成 A
 - **`wrap` 取代字节码注入**：能改值，不能改控制流
 - 需要更深的介入时，先在宿主里**新增一个命名钩子**，再由插件挂载 —— 这是唯一合法路径
 
-### 8.5 后续（未实现）
+### 11.5 后续（未实现）
 
 以下按需推进，实现前不要写进插件：
 
-- `renderer:module:before` / `renderer:module:after`（按模块的绘制前后）
 - `exporter:frame:before`（每一帧采集前的最后改写点）
 - 按 `entrypoints` 分类型加载（`module` / `inspector` / `settings` / `hooks`）
-- 宿主 API 版本的 semver 比较（当前只做存在性告警）
+- 宿主 API / 依赖版本的 semver 区间比较（当前只做存在性与循环依赖告警）
+- `audio.analysis.sections`（深度段落结构；当前由 `Section Markers` 插件用 `drops / buildUps / energy` 自行推导，宿主不提供）
+- 音频分析 Worker 化（当前单线程；demo 4:42 约 100ms，超长曲目可能到几百毫秒）
+
+> 已实现、不要再当“未实现”的项：`renderer:module:before` / `renderer:module:after`、`renderer:module:transform`（2026-12-24 核对宿主源码；此前本清单误列为未实现）。
+
+## 12. 文档同步记录
+
+- **2026-12-24**：与宿主 `V0.1.4_Alpha_Canary_1222_04` 对齐。
+  - 顶部 / 字段表 / §7：`apiVersion` 改为 `1 / 2 / 3`（不再是“必须为 1”），补 v3 清单字段与依赖告警说明。
+  - context API：`audio` 补 `analyze()` / `getAnalysis()`；新增 `timeline.*`；`5.4` 事件表补 `analysis`；新增 §5.6 / §5.7。
+  - 钩子：§11.3 补 `renderer:module:transform` / `before` / `after` 与调用顺序；§11.5 移除已实现项，改为真正未实现清单。
+  - 生命周期 / 检查清单：卸载会清理插件生成的时间轴动作；新增 API 插件需注明宿主最低版本。
+  - 本文件与插件管理器仓库 `Tatsukini_N-S_Addon_Manager-C/docs/PLUGIN_SPEC.md` 保持同一份内容。
+- **2026-12-22**：API 3 扩展（离线音频分析 / 时间轴写入），另见 `docs/PLUGIN_API_EXTENSIONS.md`。
+- **2026-12-02**：API v3 加载器 / 钩子分层（原 §8.1–8.5）。
