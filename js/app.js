@@ -82,7 +82,6 @@ const DEMO_VERSION_KEY = 'neon-scope.demo-asset-version';
 const EXPORT_DEFAULTS = {
   quality: 1080, fps: 60, bitrate: 24, format: 'mp4', range: 'full',
   aspect: '16:9', rangeStart: 0, rangeEnd: 0, batchSegments: '',
-  aspect: '16:9', rangeStart: 0, rangeEnd: 0, batchSegments: '',
   codec: 'h264', encoder: 'auto', crf: 'auto', preset: 'medium',
   audioCodec: 'aac', audioBitrate: 192, sampleRate: 48000, gop: 2,
   advancedOpen: false, advPage: 1, fakeHires: false, fakeDolby: false, bitDepth: '24', hdr: false,

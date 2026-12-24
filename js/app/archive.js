@@ -3,7 +3,7 @@
 // 由 app.js 的 NeonScopeApp 类方法拆出；通过 Object.assign(NeonScopeApp.prototype, archiveMixin(ctx)) 安装。
 // 依赖的顶层常量/工具由 app.js 以 ctx 注入（见 app.js 末尾 __APP_CTX）。
 export function archiveMixin(ctx) {
-  const { MODULE_DEFS, safeRead, safeStore, createZip, readZip, putPendingArchive, downloadBlob, sanitizeFilename, $, STORAGE_KEY, LAYOUT_SLOTS_KEY, BG_IMAGE_KEY, dataUrlToBytes, bytesToBase64 } = ctx;
+  const { MODULE_DEFS, safeRead, safeStore, createZip, readZip, putPendingArchive, downloadBlob, sanitizeFilename, $, STORAGE_KEY, LAYOUT_SLOTS_KEY, BG_IMAGE_KEY, dataUrlToBytes, bytesToBase64, APP_VERSION } = ctx;
   return {
     _archiveSettingsForSave() {
         const keys = ['uiTheme', 'uiMode', 'uiFont', 'uiScale', 'language', 'themeBg', 'themeWindow', 'themeText', 'themeChart', 'themeChartFollow', 'accent', 'accentAlpha', 'sfx', 'sfxVolume', 'savePath', 'exportPath', 'restoreAutosave'];
@@ -25,7 +25,7 @@ export function archiveMixin(ctx) {
         return {
           format: 'neon-scope-project',
           version: 1,
-          app: '1.3',
+      app: APP_VERSION,
           savedAt: new Date().toISOString(),
           title: this.audio.track?.name || 'Untitled signal',
           backgroundImage: safeRead(BG_IMAGE_KEY) || '',

@@ -2,6 +2,52 @@
 
 本文件自 `V0.1.3_1110_alpha_canary` 起维护。
 
+
+## V0.1.4_Alpha_Canary_1222_04 — 2026-12-22（累积记录：1202_38 → 1222_04）
+
+> 1202_38–1222_03 的中间构建没有逐版写入本文件；本节汇总 1202_37 之后到 1222_04 的改动。逐版细节可看对应 git 提交 / ToDo；本轮 Release 说明见 `docs/RELEASE_1222_NOTES.md` 与 GitHub Releases。
+
+### 插件 API 与官方插件
+
+- **插件 API 3 扩展**：新增 `context.audio.analyze()/getAnalysis()`（离线 BPM / beats / 能量 / 频段 / onset / drops / buildUps）与 `context.timeline.{cues,addCue,addEffects,generated,removeGenerated}`（写标准 effect 动作、带 `generatedBy`、可撤销、随存档、导出触发、停用自动清理）；新增 `analysis` 事件。
+- 修复 `context.audio.time/hasAudio/... / stage.* / theme.accent` 的 getter `this` 绑定错误（此前调用会报 undefined）。
+- 新官方插件（GitHub）：**节拍网格** `Tatsukini-Neon-Beat-Grid`（自动 BPM / Tap tempo / 舞台拍线 / 节拍网格模块）、**Drop 自动触发** `Tatsukini-Neon-Drop-Trigger`（Drop / build-up → chroma-shake / glow 等动作）、**段落标记** `Tatsukini-Neon-Section-Markers`（自动 / 手动段落、顶部轨道与徽标、段落时间轴模块、按段落生成动画）。
+- 插件市场 MVP（1207_17）：列出作者全部公开仓库 / npm 包，排除应用本仓库；市场图标与 i18n；作者仓库自动扫描。
+- 插件 API v3 加载器 / 钩子分层（1202_37）：`hooks.on/wrap/emit/list`、`entrypoints`、`depends` / `conflicts` / `loadAfter` / `loadBefore`；新增 `renderer:module:transform/before/after` 钩子（1207_15）。
+- 插件模块级选项 / 默认隐藏 / 尺寸边界 / 图标 / 鼠标回调；设置面板、storage / assets / net / clipboard / openExternal 权限、热加载、更新检查、卸载清理、PNG 资源、`.neonaddpk`（1202 系列）。
+- 插件管理器不再随发布包内置（`-ForDistribution`），首次使用时按频道自动安装 `Tatsukini_N-S_Addon_Manager-C/R`。
+
+### 画面、模块与导出
+
+- **A4 封面配色**：从封面提取 5 色写入四色主题；色块可单独指定强调 / 图表色。
+- **A1 高级频谱 PRO SPECTRUM**：ANSI 1/3、1/6 倍频程或 16–96 频段，Log / Mel / Bark，柱 / LED / Lumi / 轮廓，峰值帽、倾斜、平滑。
+- **A2 环形频谱 RADIAL SPECTRUM**：360° 径向柱 / Lumi / 闭合环形波形，32–128 频段，内圈 / 起始角 / 峰值帽 / 低频脉冲环 / 中心 Hz。
+- **D3 导出画幅模板**：16:9 / 9:16 / 1:1 / 4:5；非 16:9 居中裁切并提示安全区。
+- **D2 片段 / 批量导出**：导出设置新增起点 / 终点、`12.5-32; 45-78.2` 批量片段、按动画时段 / 播放头带入；多段文件名追加 `-p01`…；`exporter.js` 支持 `startAt`。
+- **四色主题驱动全界面**（1202_38）：形状解耦，Default / Paper 主题。
+- **导出**：Hi-Res 改 MKV + FLAC 24bit 无损（1215_11）；Dolby 5.1 改 E-AC-3 5.1、无 JOC（1215_13/14）；HDR 路径应用音频参数并保持原速（1215_09/10）；纯音频 HiRes / Dolby 交 FFmpeg（1215_03）；退出时用 Job Object 清理子 ffmpeg（1215_02）；导出日志原生窗口（1208_02）、静默镜像（1215_01）、修复日志 TDZ（1208_03）；FFmpeg 转码超时 / 取消与进程回收（1207_21/22）。
+
+### 交互、键位与工程
+
+- **快捷键补全（1215_18）**：新增 13 项可重绑定动作（Alt+←/→ 5 秒、`[`/`]` 音量、M 静音、Ctrl+O / Ctrl+Shift+M 导入、Ctrl+Shift+S 另存、Ctrl+[ / Ctrl+] 图层、Alt+=/Alt+- 时间轴缩放、W 适配舞台）；**界面缩放改 Ctrl+Shift+滚轮**（避开 WebView2 页面缩放）。
+- **模块**：旋转 180° 缩放手柄修正、宽高上限 150% / 最多一半移出舞台（1215_16/17）；修复已淡出的开始遮罩拦截模块点击（1215_16）。
+- **自动存档**：恢复 autosave 仍打开示例的问题修复（1215_17）；退出自动存档失败显示原因 / 路径（1215_12）。
+- **原生文件选择器**：背景图 / 封面 / 存档导入 / 全部导入按钮 / 插件包（1215_04/06/07/15）。
+- **设置**：预览帧率移到「硬件」页（1215_17）；高 UI 缩放下弹窗按缩放适配（1215_05）。
+- **工程存档**：不再写入主题 / 界面设置，导入旧存档忽略主题字段（1215_08）；`.NEON` 格式仍为 `neon-scope-project / version 1`。
+- 应用内更新器与双频道切换（1202 起）；插件选择 / 更新对话框、原生窗口菜单 / 新建存档 / 无改动退出等（1117–1202 系列）。
+
+### 重构与修复
+
+- **模块化（1220_01）**：`app.js` 13,053 行 → 1,846 行，450 个方法拆入 18 个领域 mixin（`js/app/*.js`）；新增 `docs/ARCHITECTURE.md`、`docs/APP_METHOD_INDEX.md`。
+- **桌面版启动失败（1222_02）**：模块化后的 `js/app/*.js` 未嵌入 exe → 「宿主未在 8 秒内初始化」、开始遮罩点不动；`NeonScope.csproj` 补 `..\js\app\*.js` 后修复。
+- 插件市场、导出日志、快捷键、自动存档、MIDI、旋转缩放等多项修复（见 1207 / 1208 / 1215 各提交）。
+- 文档：API 3 扩展 `docs/PLUGIN_API_EXTENSIONS.md`；`PLUGIN_SPEC.md` 同步 `apiVersion 1/2/3`、新接口、钩子表。
+
+### 验证
+
+- suite 22/22、edge 8/8、features 5/5；插件安装 / B2 / B3 / B4 端到端（headless）；demo 4:42 分析约 100ms。
+
 ## V0.1.4_Alpha_Canary_1202_37 — 2026-12-03
 
 ### 插件 API v3：加载器 / 钩子分层
