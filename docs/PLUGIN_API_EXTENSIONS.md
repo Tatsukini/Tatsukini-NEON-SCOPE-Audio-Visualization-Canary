@@ -91,9 +91,10 @@ context.timeline.removeGenerated(); // 移除本插件生成的所有 cue；返�
 | --- | --- | --- |
 | **Beat Grid** | `Tatsukini/Tatsukini-Neon-Beat-Grid` | 节拍网格 / Tap tempo / 自动 BPM：舞台拍线 + 小节号 + 拍点脉冲 + 节拍网格模块；设置页提供自动分析、Tap、手动 BPM、偏移、每小节拍数 |
 | **Drop Trigger** | `Tatsukini/Tatsukini-Neon-Drop-Trigger` | Drop / build-up 检测 + 自动动画触发：按阈值/数量/间隔挑选 Drop，生成 chroma-shake/glow/exposure 等 effect cue 写入时间轴；可清除/重新生成 |
+| **Section Markers** | `Tatsukini/Tatsukini-Neon-Section-Markers` | 歌曲段落标记：自动分段（intro / verse / pre-chorus / chorus / build / drop / breakdown / bridge / outro）+ 手动编辑；舞台顶部段落轨道、当前段落徽标、段落时间轴模块；按段落一键生成 glow / chroma-shake 动作 |
 
-安装：设置 → 插件 → 从 GitHub 安装 `Tatsukini/Tatsukini-Neon-Beat-Grid` / `Tatsukini/Tatsukini-Neon-Drop-Trigger`。
-两插件均只声明 `modules` 权限，不请求网络 / 存储 / 剪贴板。
+安装：设置 → 插件 → 从 GitHub 安装 `Tatsukini/Tatsukini-Neon-Beat-Grid` / `Tatsukini/Tatsukini-Neon-Drop-Trigger` / `Tatsukini/Tatsukini-Neon-Section-Markers`。
+三插件均只声明 `modules` 权限，不请求网络 / 剪贴板（Section Markers 用宿主自带的插件存储保存段落）。
 
 ## 5. 验证（2026-12-22，headless dev）
 
